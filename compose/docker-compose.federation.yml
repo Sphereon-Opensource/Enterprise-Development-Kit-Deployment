@@ -59,6 +59,7 @@ services:
       EDK_TRUST_TENANT_REGISTRY_ISSUERS: "true"
       EDK_KEYSTORE_PASSWORD: ${EDK_KEYSTORE_PASSWORD:?Run scripts/generate-compose-secrets.mjs}
       EDK_DEPLOYMENT_MODE: ${EDK_DEPLOYMENT_MODE:-prod}
+      SPHEREON_LOG_LEVEL: ${SPHEREON_LOG_LEVEL:-INFO}
       EDK_OWNER_INITIAL_CREDENTIAL: ${EDK_OWNER_INITIAL_CREDENTIAL}
       SECRET_AUTHORITY_SATELLITE_ASSERTION_SIGNING_KEY: ${SECRET_AUTHORITY_SATELLITE_ASSERTION_SIGNING_KEY:?Run scripts/generate-secret-authority-keys, then scripts/generate-compose-secrets.mjs}
       SECRET_AUTHORITY_SATELLITE_PERMIT_VERIFICATION_KEYS: ${SECRET_AUTHORITY_SATELLITE_PERMIT_VERIFICATION_KEYS:?Run scripts/generate-secret-authority-keys, then scripts/generate-compose-secrets.mjs}

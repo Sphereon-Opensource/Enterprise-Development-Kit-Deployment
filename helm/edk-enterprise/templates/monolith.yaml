@@ -249,6 +249,8 @@ spec:
             {{- end }}
             - name: APP_PROFILE
               value: container
+            - name: SPHEREON_LOG_LEVEL
+              value: {{ .Values.logging.level | quote }}
             - name: PORT
               value: {{ .Values.monolith.restPort | quote }}
             - name: REST_PORT
