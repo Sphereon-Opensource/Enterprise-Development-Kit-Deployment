@@ -353,6 +353,12 @@ grpc:
     key: ""
     clientCa: ""
 
+logging:
+  # Minimum level for application logs in every service: TRACE, DEBUG, INFO, WARN,
+  # ERROR or OFF. INFO is the normal-operation default. Raise it to DEBUG while
+  # diagnosing and roll the pods; third-party libraries stay at WARN regardless.
+  level: INFO
+
 config:
   providers:
     # Applied to every satellite/workload service. The platform remains the

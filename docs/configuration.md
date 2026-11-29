@@ -743,6 +743,17 @@ optionally `opentelemetry.protocol`, `opentelemetry.headers`,
 `serviceMonitor` block enables Prometheus scraping of `/metrics`. See
 `examples/opentelemetry-values.yaml`.
 
+### Log level
+
+The services log at INFO in normal operation, and chatty third-party libraries
+(the connection pool, HTTP and gRPC transports) are capped at WARN. One setting
+raises the level for every service: `SPHEREON_LOG_LEVEL` (one of `TRACE`,
+`DEBUG`, `INFO`, `WARN`, `ERROR`, `OFF`). In Docker Compose set
+`SPHEREON_LOG_LEVEL` in `.env`; in Helm set `logging.level`. Restart the
+services afterwards, and set it back to `INFO` when you are done because DEBUG
+output is large and can contain request details. WARN and ERROR lines are
+always written unless you choose `OFF`.
+
 ## Admin Console
 
 The optional admin console is a separately published Next.js app, image

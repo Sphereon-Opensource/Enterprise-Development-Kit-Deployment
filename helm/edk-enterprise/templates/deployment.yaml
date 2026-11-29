@@ -185,6 +185,8 @@ spec:
             {{- end }}
             - name: APP_PROFILE
               value: "container"
+            - name: SPHEREON_LOG_LEVEL
+              value: {{ $.Values.logging.level | quote }}
             # Configuration directory the service reads: application.yml plus the
             # active-profile overlay (application-container.yml). The platform's
             # platform tenant datasource override is delivered here.
