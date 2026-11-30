@@ -90,7 +90,10 @@ function configBlock(source, path, rootIndent = 0) {
     let end = start + 1
     while (end < lines.length) {
       const line = lines[end]
-      if (line.trim() && !line.trimStart().startsWith('#') && line.search(/\S/) <= indent) break
+      // A Helm template action carries its own indentation (`| indent N`), so
+      // its column does not close the YAML block it renders into.
+      const templateAction = line.trimStart().startsWith('{{')
+      if (line.trim() && !line.trimStart().startsWith('#') && !templateAction && line.search(/\S/) <= indent) break
       end++
     }
     lines = lines.slice(start + 1, end)

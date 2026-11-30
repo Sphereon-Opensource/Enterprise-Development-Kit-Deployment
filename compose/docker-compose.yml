@@ -47,6 +47,8 @@ x-edk-common-env: &edk-common-env
   EDK_TRUST_TENANT_REGISTRY_ISSUERS: ${EDK_TRUST_TENANT_REGISTRY_ISSUERS:-true}
   EDK_KEYSTORE_PASSWORD: ${EDK_KEYSTORE_PASSWORD:?Run scripts/generate-compose-secrets.mjs}
   EDK_DEPLOYMENT_MODE: ${EDK_DEPLOYMENT_MODE:-prod}
+  # Minimum level for application logs. INFO in normal operation; set DEBUG in .env to diagnose.
+  SPHEREON_LOG_LEVEL: ${SPHEREON_LOG_LEVEL:-INFO}
   EDK_OWNER_INITIAL_CREDENTIAL: ${EDK_OWNER_INITIAL_CREDENTIAL}
   SECRET_AUTHORITY_SATELLITE_ASSERTION_SIGNING_KEY: ${SECRET_AUTHORITY_SATELLITE_ASSERTION_SIGNING_KEY:?Run scripts/generate-secret-authority-keys, then scripts/generate-compose-secrets.mjs}
   SECRET_AUTHORITY_SATELLITE_PERMIT_VERIFICATION_KEYS: ${SECRET_AUTHORITY_SATELLITE_PERMIT_VERIFICATION_KEYS:?Run scripts/generate-secret-authority-keys, then scripts/generate-compose-secrets.mjs}
@@ -95,6 +97,9 @@ x-edk-runtime-healthcheck-18083: &edk-runtime-healthcheck-18083
 services:
   platform-postgres:
     image: postgres:16.16-alpine
+    # A fast shutdown ends with a checkpoint. Docker's default 10 seconds can cut it short on a
+    # busy host, and the next start then runs crash recovery before it accepts connections.
+    stop_grace_period: 2m
     environment:
       POSTGRES_USER: ${EDK_PLATFORM_DB_USERNAME:-edk_platform}
       POSTGRES_PASSWORD: ${EDK_PLATFORM_DB_PASSWORD:?Run scripts/generate-compose-secrets.mjs}
@@ -116,10 +121,15 @@ services:
       retries: 20
       # initdb runs the same script as postgres while the healthcheck runs it as root. Holding
       # the first probe back until initdb has finished keeps the two out of each other's way.
-      start_period: 20s
+      # Probe failures do not count during this window. It also covers crash recovery after an
+      # unclean stop, which can take over a minute before the database accepts connections.
+      start_period: 180s
 
   tenant-postgres:
     image: postgres:16.16-alpine
+    # A fast shutdown ends with a checkpoint. Docker's default 10 seconds can cut it short on a
+    # busy host, and the next start then runs crash recovery before it accepts connections.
+    stop_grace_period: 2m
     environment:
       POSTGRES_USER: ${EDK_TENANT_DB_USERNAME:-edk_tenant}
       POSTGRES_PASSWORD: ${EDK_TENANT_DB_PASSWORD:?Run scripts/generate-compose-secrets.mjs}
@@ -141,7 +151,9 @@ services:
       retries: 20
       # Same reason as platform-postgres: the healthcheck and initdb run this script as
       # different users, so let initdb settle before the first probe.
-      start_period: 20s
+      # Probe failures do not count during this window. It also covers crash recovery after an
+      # unclean stop, which can take over a minute before the database accepts connections.
+      start_period: 180s
 
   otel-collector:
     image: otel/opentelemetry-collector-contrib:0.165.0

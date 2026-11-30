@@ -9,6 +9,13 @@ images: `nexus.sphereon.com/edk-docker/enterprise-platform`,
 `nexus.sphereon.com/edk-docker/enterprise-verifier`, and
 `nexus.sphereon.com/edk-docker/admin-console`.
 
+## Collecting more detailed logs
+
+Services log at INFO by default. To capture more detail for a support case, set
+`SPHEREON_LOG_LEVEL=DEBUG` (`.env` for Compose, `logging.level` in Helm values),
+restart the affected services, reproduce the problem, then set the value back to
+`INFO`. See [Log level](configuration.md#log-level).
+
 ## Image pull and registry auth
 
 If pods stay in `ImagePullBackOff` or `ErrImagePull`, the cluster cannot pull the
