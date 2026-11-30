@@ -35,6 +35,7 @@ server:
     token-endpoint-allow-http: true
     token-endpoint-source: configured
     active-as-client-role: authorization-server
+    verify-internal-oauth-at-authority: true
     client-id: tenant-as-service
     client-secret: ${env:EDK_INTERNAL_CLIENT_SECRET}
     tenant-bound-client-id: true
