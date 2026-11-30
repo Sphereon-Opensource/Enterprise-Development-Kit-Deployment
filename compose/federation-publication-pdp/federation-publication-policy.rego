@@ -109,3 +109,26 @@ allow if {
     not input.resource.attributes.tenant_id
     not input.resource.attributes.batch_limit
 }
+
+# Hosted client credential comparison stays at the secret authority. Admit only the
+# tenant-AS bootstrap workload in its own tenant. The receiver rechecks attestation and binding.
+allow if {
+  lower(input.principal.type) == "workload"
+  input.context.session_principal_type == "workload"
+  is_string(input.context.tenantId)
+  not input.context.tenantId in {"", "platform", "<anonymous>", "anonymous", "default"}
+  input.principal.attributes.tenant_id == input.context.tenantId
+  hosted_oauth_authority_tenant_as_actor
+  input.resource.type == "command"
+  input.action.name == "secret.oauth-client.verify-at-authority"
+  input.resource.id == input.action.name
+}
+
+
+hosted_oauth_authority_tenant_as_actor if {
+  input.principal.id == "tenant-as-service"
+}
+
+hosted_oauth_authority_tenant_as_actor if {
+  input.principal.id == sprintf("tenant-as-service:%s", [input.context.tenantId])
+}
