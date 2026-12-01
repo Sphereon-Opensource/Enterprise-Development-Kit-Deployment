@@ -387,6 +387,8 @@ name, or an empty list for services that are not tenant-routed.
 - /logout
 - /account-action
 - /api/account-actions
+{{/* Hosted identity verification pages (/idv/{runId}, /callback, /done) on the tenant host, served by tenant-AS. */}}
+- /idv
 {{/* The invitation REST API (mint, resolve, redeem) is served by its owner, which on tenant hosts is tenant-AS. */}}
 - /api/invitation/v1/invitations
 - /api/invitation/v1/redeem

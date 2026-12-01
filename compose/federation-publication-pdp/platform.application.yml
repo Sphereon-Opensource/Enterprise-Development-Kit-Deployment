@@ -32,7 +32,7 @@ server:
       # Open paths: first-run setup UI/API, OAuth protocol surface, discovery/JWKS,
       # the internal pre-auth registration channel. Everything else requires an
       # operator bearer.
-      anonymous-path-prefixes: /,/index.html,/index.txt,/setup-license,/admin-console,/_next/**,/platform-config.js,/onboarding/callback,/favicon.ico,/icon.svg,/apple-icon.png,/manifest.json,/api/platform/setup/v1,/api/platform/bootstrap/v1,/api/account-actions/v1,/authorize,/login,/logout,/token,/.well-known,/internal/preauth,/introspect,/public/**
+      anonymous-path-prefixes: /,/index.html,/index.txt,/setup-license,/admin-console,/_next/**,/platform-config.js,/onboarding/callback,/favicon.ico,/icon.svg,/apple-icon.png,/manifest.json,/api/platform/setup/v1,/api/platform/bootstrap/v1,/api/account-actions/v1,/authorize,/login,/logout,/token,/.well-known,/internal/preauth,/introspect,/idv,/public/**
   # Platform subjects whose own client has no token-exchange authority, such as a
   # client-credentials client granted platform-admin, exchange through the operator
   # delegation channel, whose authority decides from the subject's roles.

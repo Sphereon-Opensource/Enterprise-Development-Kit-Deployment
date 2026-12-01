@@ -289,7 +289,9 @@ spec:
               value: {{ $.Values.platform.externalBaseUrl | quote }}
             {{- include "edk-enterprise.emailEnv" $ | nindent 12 }}
             {{- end }}
-            {{- if eq $name "tenant-as" }}
+            {{- if or (eq $name "tenant-as") (eq $name "issuer") }}
+            # Sign-in (tenant-as) and the hosted identity verification pages (tenant-as, issuer) take tenant and
+            # application branding from the public theme endpoints.
             - name: THEME_CLIENT_BASE_URL
               value: {{ printf "http://%s:%v" (include "edk-enterprise.serviceName" (dict "root" $ "name" "blob")) (index $.Values.services "blob").restPort | quote }}
             {{- end }}
