@@ -320,10 +320,6 @@ webauthn:
   rp-id: {{ printf "%s.%s" .Values.gateway.operatorHost (include "edk-enterprise.gateway.baseDomain" .) | quote }}
   rp-id-policy: "${env:EDK_PLATFORM_WEBAUTHN_RP_ID_POLICY:exact-host}"
   allowed-origins: {{ .Values.platform.externalBaseUrl | quote }}
-  attestation-policy: none
-  user-verification: required
-  allowed-transports: "internal,hybrid"
-  backup-state-policy: allow-any
   challenge-ttl-seconds: 300
   level3-prf-enabled: false
 {{- end -}}
