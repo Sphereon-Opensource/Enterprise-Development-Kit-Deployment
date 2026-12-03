@@ -106,6 +106,9 @@ transport:
   # invitations of every tenant except the platform tenant, and the issuer and verifier call invitation.service.*
   # here. The REST surface and in-process dispatch are not affected.
   served-commands: "identity.directory.resolve-external-login,invitation.service.*"
+  caller-command-restrictions: >-
+    [{"callerId":"blob-service","tenantScoped":true,"allowedCommands":["identity.directory.resolve-external-login"]},
+    {"callerId":"portal-service","tenantScoped":true,"allowedCommands":["identity.directory.resolve-external-login"]}]
   routing:
     configScope: APP
     modules:
