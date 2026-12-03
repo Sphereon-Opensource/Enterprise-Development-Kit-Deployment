@@ -128,11 +128,24 @@ data:
         client-secret: ${env:EDK_INTERNAL_CLIENT_SECRET}
         tenant-bound-client-id: true
         audience: {{ include "edk-enterprise.serviceAudience" (dict "root" . "name" "platform") | quote }}
-        allowed-audiences: {{ include "edk-enterprise.serviceAudience" (dict "root" . "name" "platform") | quote }}
+        allowed-audiences: {{ include "edk-enterprise.platformAudienceWithIdentityOwner" (dict "root" . "roles" (list "platform")) | quote }}
     transport:
       routing:
         configScope: APP
         modules:
+          {{- if and .Values.serviceIdentity.internalClientExistingSecret (index .Values.services "tenant-as").enabled }}
+          identity:
+            services:
+              directory:
+                commands:
+                  "[identity.directory.resolve-external-login]":
+                    target: SERVER
+                    transport: GRPC
+                    endpoint: {{ printf "grpc://%s:%v" (include "edk-enterprise.serviceName" (dict "root" . "name" "tenant-as")) .Values.grpc.port | quote }}
+                    serviceTokenAudience: {{ include "edk-enterprise.serviceAudience" (dict "root" . "name" "tenant-as") | quote }}
+                    preferServiceTokenOverSessionBearer: true
+                    timeoutMs: 10000
+          {{- end }}
 {{ include "edk-enterprise.remotePlatformRoutingModules" . | indent 10 }}
           kms:
             serviceTokenAudience: {{ include "edk-enterprise.serviceAudience" (dict "root" . "name" "platform") | quote }}

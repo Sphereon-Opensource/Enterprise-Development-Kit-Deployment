@@ -9,6 +9,7 @@ roles:
     receiverAudience: enterprise-platform
     defaultStsAudience: null
     extraStsAudiences:
+      - tenant-as
       - workflow
       - portal
     grpcReceiver: true
@@ -143,6 +144,7 @@ roles:
     receiverAudience: enterprise-portal
     defaultStsAudience: platform
     extraStsAudiences:
+      - tenant-as
       - tenant-kms
       - workflow
       - issuer
@@ -238,6 +240,7 @@ roles:
     defaultStsAudience: platform
     extraStsAudiences:
       - blob
+      - tenant-as
     grpcReceiver: true
     peersIn:
       - portal

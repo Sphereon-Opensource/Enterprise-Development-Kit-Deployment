@@ -66,6 +66,7 @@ security:
   "commands.default-required-aal": "aal1"
   workload-trust-policy:
     trusted_service_ids:
+      - service-platform
       - service-crypto
       - service-data
       - service-oid4vci
@@ -76,6 +77,7 @@ security:
       - service-tenant-as
       - federation-signing-service
     service_client_bindings:
+      "[service-platform]": platform-service
       "[service-crypto]": kms-service
       "[service-data]": did-service
       "[service-oid4vci]": issuer-service

@@ -91,8 +91,7 @@ security:
       # The invitation owner calls the invitation-handler hooks.
       "[service-tenant-as]": tenant-as-service
       "[service-portal]": portal-service
-      # This platform acts as kms-service.
-      "[service-platform]": kms-service
+      "[service-platform]": platform-service
 transport:
   grpc:
     # The inbound gRPC listener is switched by the GRPC_ENABLED environment variable of the service, not by this key.

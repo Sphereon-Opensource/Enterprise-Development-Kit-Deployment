@@ -80,6 +80,8 @@ security:
   "commands.default-required-aal": "aal1"
   workload-trust-policy:
     trusted_service_ids:
+      - service-platform
+      - service-blob
       - service-crypto
       - service-data
       - service-oid4vci
@@ -89,6 +91,8 @@ security:
       # The platform's per-tenant signing workload keeps its workload identity here.
       - as-signing-service
     service_client_bindings:
+      "[service-platform]": platform-service
+      "[service-blob]": blob-service
       "[service-crypto]": kms-service
       "[service-data]": did-service
       "[service-oid4vci]": issuer-service
@@ -101,7 +105,7 @@ transport:
   # What this service answers on its internal gRPC transport; every other command is refused there. It owns the
   # invitations of every tenant except the platform tenant, and the issuer and verifier call invitation.service.*
   # here. The REST surface and in-process dispatch are not affected.
-  served-commands: "invitation.service.*"
+  served-commands: "identity.directory.resolve-external-login,invitation.service.*"
   routing:
     configScope: APP
     modules:

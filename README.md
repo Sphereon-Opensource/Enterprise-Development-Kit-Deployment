@@ -739,6 +739,14 @@ and are optional validation tools. See
   unchanged. It also names any value copied from an earlier published
   template, such as the former example issuer pipeline keys; rotate those in a
   planned maintenance window.
+- For external identity resolution in a distributed deployment, Compose adds
+  `EDK_INTERNAL_CLIENT_SECRET_PLATFORM` for `platform-service`. Helm uses the
+  `platform-service-client-secret` key of the configured workload Secret. Provision
+  the tenant-bound Platform client and verify its `enterprise-tenant-as` audience
+  on every retained tenant before enabling resource authorization. For a lookup,
+  the identity owner accepts the product workload client IDs `platform-service`,
+  `workflow-service`, `portal-service`, `data-service`, and the service-data Compose/Helm identity `blob-service` or their matching
+  `:<tenant>` variants. Renamed client IDs require identity-owner support.
 - Use the Compose or Helm wrapper so known release transitions run in order.
   Upgrade an RC4 Compose installation directly to 0.25.0, not through RC5; see
   [Upgrading a Docker Compose installation to 0.25.0](docs/upgrade-0.25.0.md).

@@ -872,3 +872,16 @@ openapi:
 "profiles.default-cross-border-policy": "allow"
 "commands.default-required-aal": "aal1"
 {{- end -}}
+
+
+{{- define "edk-enterprise.platformAudienceWithIdentityOwner" -}}
+{{- $roles := .roles -}}
+{{- if (index .root.Values.services "tenant-as").enabled -}}
+{{- $roles = append $roles "tenant-as" -}}
+{{- end -}}
+{{- $audiences := list -}}
+{{- range $role := $roles -}}
+{{- $audiences = append $audiences (include "edk-enterprise.serviceAudience" (dict "root" $.root "name" $role)) -}}
+{{- end -}}
+{{- join "," $audiences -}}
+{{- end -}}

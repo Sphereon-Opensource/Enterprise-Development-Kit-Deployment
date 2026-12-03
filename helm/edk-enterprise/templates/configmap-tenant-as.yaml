@@ -71,6 +71,15 @@ data:
 {{ include "edk-enterprise.authenticationAssuranceDefaults" . | indent 6 }}
       workload-trust-policy:
         trusted_service_ids:
+          - {{ index .Values.serviceIdentity.serviceIds "platform" | quote }}
+          {{- if .Values.services.blob.enabled }}
+          - {{ index .Values.serviceIdentity.serviceIds "blob" | quote }}
+          {{- end }}
+          {{- range $role := list "workflow" "portal" }}
+          {{- if (index $.Values.integrations $role).enabled }}
+          - {{ index $.Values.serviceIdentity.serviceIds $role | quote }}
+          {{- end }}
+          {{- end }}
           - {{ index .Values.serviceIdentity.serviceIds "tenant-kms" | quote }}
           {{- if (index .Values.services "did").enabled }}
           - {{ index .Values.serviceIdentity.serviceIds "did" | quote }}
@@ -85,6 +94,15 @@ data:
           # The platform's per-tenant signing workload keeps its workload identity here.
           - {{ index .Values.serviceIdentity.clientIds "as-signing-management" | quote }}
         service_client_bindings:
+          "[{{ index .Values.serviceIdentity.serviceIds "platform" }}]": {{ index .Values.serviceIdentity.clientIds "platform" | quote }}
+          {{- if .Values.services.blob.enabled }}
+          "[{{ index .Values.serviceIdentity.serviceIds "blob" }}]": {{ index .Values.serviceIdentity.clientIds "blob" | quote }}
+          {{- end }}
+          {{- range $role := list "workflow" "portal" }}
+          {{- if (index $.Values.integrations $role).enabled }}
+          "[{{ index $.Values.serviceIdentity.serviceIds $role }}]": {{ index $.Values.serviceIdentity.clientIds $role | quote }}
+          {{- end }}
+          {{- end }}
           "[{{ index .Values.serviceIdentity.serviceIds "tenant-kms" }}]": {{ index .Values.serviceIdentity.clientIds "tenant-kms" | quote }}
           {{- if (index .Values.services "did").enabled }}
           "[{{ index .Values.serviceIdentity.serviceIds "did" }}]": {{ index .Values.serviceIdentity.clientIds "did" | quote }}
@@ -160,6 +178,7 @@ data:
     # Route KMS to the tenant KMS over gRPC; keep signature verify LOCAL so the AS
     # validates the platform bearer in-process against the keyless software provider.
     transport:
+      served-commands: "identity.directory.resolve-external-login,invitation.service.*"
       routing:
         configScope: APP
         modules:

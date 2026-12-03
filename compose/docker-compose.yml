@@ -57,6 +57,7 @@ x-edk-common-env: &edk-common-env
 # consume EDK_INTERNAL_CLIENT_SECRET (one value per container). Platform sees
 # every EDK_INTERNAL_CLIENT_SECRET_<ROLE> for internal-clients interpolation.
 x-edk-platform-sts-secrets: &edk-platform-sts-secrets
+  EDK_INTERNAL_CLIENT_SECRET_PLATFORM: ${EDK_INTERNAL_CLIENT_SECRET_PLATFORM:?Run scripts/generate-compose-secrets.mjs}
   EDK_INTERNAL_CLIENT_SECRET_TENANT_KMS: ${EDK_INTERNAL_CLIENT_SECRET_TENANT_KMS:?Run scripts/generate-compose-secrets.mjs}
   EDK_INTERNAL_CLIENT_SECRET_TENANT_AS: ${EDK_INTERNAL_CLIENT_SECRET_TENANT_AS:?Run scripts/generate-compose-secrets.mjs}
   EDK_INTERNAL_CLIENT_SECRET_DID: ${EDK_INTERNAL_CLIENT_SECRET_DID:?Run scripts/generate-compose-secrets.mjs}
