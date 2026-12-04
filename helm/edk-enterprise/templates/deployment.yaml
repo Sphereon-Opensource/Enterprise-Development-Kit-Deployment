@@ -805,6 +805,9 @@ spec:
             - name: SERVER_REST_AUTH_TRUST_TENANT_REGISTRY_ISSUERS
               value: "true"
             {{- end }}
+            {{- with (include "edk-enterprise.resourceAuthorizationEnv" $) }}
+{{ . | indent 12 }}
+            {{- end }}
             {{- end }}
             {{- if $isAdminConsole }}
             - name: ADMIN_CONSOLE_MODE

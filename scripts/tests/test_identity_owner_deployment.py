@@ -31,7 +31,7 @@ class IdentityOwnerDeploymentTest(unittest.TestCase):
         self.assertEqual(client["client-secret"], sts["platform"]["client-secret"])
         for audiences in (client["allowed-audiences"], registration["allowed-audiences"], sts["platform"]["allowed-access-token-audiences"]):
             self.assertIn(AUDIENCE, audiences.split(","))
-        self.assertNotIn(AUDIENCE, sts["kms"]["allowed-access-token-audiences"].split(","))
+        self.assertIn(AUDIENCE, sts["kms"]["allowed-access-token-audiences"].split(","))
         self.assertEqual(sts["kms"]["client-id"], "kms-service")
         self.assertIn(AUDIENCE, sts["blob"]["allowed-access-token-audiences"].split(","))
 
@@ -57,7 +57,7 @@ class IdentityOwnerDeploymentTest(unittest.TestCase):
         for profile in ("config", "federation-publication-pdp"):
             with self.subTest(profile=profile):
                 self.assert_platform_configuration(yaml.safe_load((ROOT / "compose" / profile / "platform.application.yml").read_text()))
-        self.assert_tenant_as_configuration(yaml.safe_load((ROOT / "compose/config/tenant-as.application.yml").read_text()), ["platform", "blob"])
+        self.assert_tenant_as_configuration(yaml.safe_load((ROOT / "compose/config/tenant-as.application.yml").read_text()), ["platform", "workflow", "portal", "blob"])
         self.assert_blob_configuration(yaml.safe_load((ROOT / "compose/config/blob.application.yml").read_text()),
                                        "grpc://enterprise-tenant-as:9090")
 

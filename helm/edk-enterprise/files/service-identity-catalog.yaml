@@ -48,6 +48,7 @@ roles:
     defaultStsAudience: platform
     extraStsAudiences:
       - tenant-kms
+      - tenant-as
     grpcReceiver: true
     peersIn:
       - workflow

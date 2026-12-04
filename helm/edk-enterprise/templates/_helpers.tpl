@@ -885,3 +885,77 @@ openapi:
 {{- end -}}
 {{- join "," $audiences -}}
 {{- end -}}
+
+{{- define "edk-enterprise.validateAuthz" -}}
+{{- $authz := default dict .Values.authz -}}
+{{- $pdp := default dict $authz.policyEngine -}}
+{{- $pdpType := lower (trim (toString (default "" $pdp.type))) -}}
+{{- $ra := default dict $authz.resourceAuthorization -}}
+{{- if ne $pdpType "" -}}
+{{- if not (has $pdpType (list "opa" "cedarling")) -}}
+{{- fail (printf "authz.policyEngine.type must be opa or cedarling when set; got %q." (toString $pdp.type)) -}}
+{{- end -}}
+{{- if eq (trim (toString (default "" $pdp.endpoint))) "" -}}
+{{- fail "authz.policyEngine.endpoint is required when authz.policyEngine.type is set" -}}
+{{- end -}}
+{{- end -}}
+{{- if and (ne (trim (toString (default "" $ra.tenants))) "") (eq $pdpType "") -}}
+{{- fail "authz.policyEngine.type (opa or cedarling) and endpoint are required when authz.resourceAuthorization.tenants is set" -}}
+{{- end -}}
+{{- end -}}
+
+{{- define "edk-enterprise.resourceAuthorizationEnv" -}}
+{{- $authz := default dict .Values.authz -}}
+{{- $pdp := default dict $authz.policyEngine -}}
+{{- $pdpType := lower (trim (toString (default "" $pdp.type))) -}}
+{{- if eq $pdpType "opa" }}
+- name: AUTHZ_POLICY_DEFAULT_ENGINE
+  value: "pdp"
+- name: AUTHZ_POLICY_ENGINES_PDP_TYPE
+  value: "opa"
+- name: AUTHZ_POLICY_ENGINES_PDP_ENDPOINT
+  value: {{ $pdp.endpoint | quote }}
+- name: AUTHZ_POLICY_ENGINES_PDP_POLICY_PATH
+  value: {{ $pdp.policyPath | default "/v1/data/sphereon/authz" | quote }}
+- name: AUTHZ_POLICY_ENGINES_PDP_HEALTH_PATH
+  value: {{ $pdp.healthPath | default "/health" | quote }}
+{{- else if eq $pdpType "cedarling" }}
+- name: AUTHZ_POLICY_DEFAULT_ENGINE
+  value: "pdp"
+- name: AUTHZ_POLICY_ENGINES_PDP_TYPE
+  value: "cedarling"
+- name: AUTHZ_POLICY_ENGINES_PDP_BASE_URL
+  value: {{ $pdp.endpoint | quote }}
+- name: AUTHZ_POLICY_ENGINES_PDP_EVALUATION_PATH
+  value: {{ $pdp.evaluationPath | default "/cedarling/validated-identity/evaluation" | quote }}
+- name: AUTHZ_POLICY_ENGINES_PDP_HEALTH_PATH
+  value: {{ $pdp.healthPath | default "/health" | quote }}
+- name: AUTHZ_POLICY_ENGINES_PDP_ENTITY_NAMESPACE
+  value: {{ $pdp.entityNamespace | default "VdxPolicy" | quote }}
+{{- end }}
+{{- $ra := default dict $authz.resourceAuthorization -}}
+{{- with $ra.tenants }}
+- name: AUTHZ_RESOURCE_AUTHORIZATION_TENANTS
+  value: {{ . | quote }}
+{{- end }}
+{{- with $ra.domainModes }}
+- name: AUTHZ_RESOURCE_AUTHORIZATION_DOMAIN_MODES
+  value: {{ . | quote }}
+{{- end }}
+{{- with $ra.administratorParties }}
+- name: AUTHZ_RESOURCE_AUTHORIZATION_ADMINISTRATOR_PARTIES
+  value: {{ . | quote }}
+{{- end }}
+{{- with $ra.minimumEntitlementRevisions }}
+- name: AUTHZ_RESOURCE_AUTHORIZATION_MINIMUM_ENTITLEMENT_REVISIONS
+  value: {{ . | quote }}
+{{- end }}
+{{- if $ra.requirePolicyRevision }}
+- name: AUTHZ_RESOURCE_AUTHORIZATION_REQUIRE_POLICY_REVISION
+  value: "true"
+{{- end }}
+{{- with $ra.policyRevisions }}
+- name: AUTHZ_RESOURCE_AUTHORIZATION_POLICY_REVISIONS
+  value: {{ . | quote }}
+{{- end }}
+{{- end -}}

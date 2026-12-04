@@ -8,6 +8,7 @@
 {{- include "edk-enterprise.validateRuntimeSecrets" . -}}
 {{- include "edk-enterprise.validateTenantKmsDependency" . -}}
 {{- include "edk-enterprise.validateRuntimeDependencies" . -}}
+{{- include "edk-enterprise.validateAuthz" . -}}
 {{- if eq (include "edk-enterprise.topologyMode" .) "distributed" -}}
 {{- $expectedSecretActors := list (index .Values.serviceIdentity.clientIds "tenant-as") (index .Values.serviceIdentity.clientIds "tenant-kms") -}}
 {{- range $role := list "issuer" "did" "blob" "verifier" }}{{- if (index $.Values.services $role).enabled }}{{- $expectedSecretActors = append $expectedSecretActors (index $.Values.serviceIdentity.clientIds $role) -}}{{- end }}{{- end -}}

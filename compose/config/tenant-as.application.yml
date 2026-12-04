@@ -82,6 +82,8 @@ security:
     trusted_service_ids:
       - service-platform
       - service-blob
+      - service-workflow
+      - service-portal
       - service-crypto
       - service-data
       - service-oid4vci
@@ -93,6 +95,8 @@ security:
     service_client_bindings:
       "[service-platform]": platform-service
       "[service-blob]": blob-service
+      "[service-workflow]": workflow-service
+      "[service-portal]": portal-service
       "[service-crypto]": kms-service
       "[service-data]": did-service
       "[service-oid4vci]": issuer-service
@@ -108,7 +112,9 @@ transport:
   served-commands: "identity.directory.resolve-external-login,invitation.service.*"
   caller-command-restrictions: >-
     [{"callerId":"blob-service","tenantScoped":true,"allowedCommands":["identity.directory.resolve-external-login"]},
-    {"callerId":"portal-service","tenantScoped":true,"allowedCommands":["identity.directory.resolve-external-login"]}]
+    {"callerId":"portal-service","tenantScoped":true,"allowedCommands":["identity.directory.resolve-external-login"]},
+    {"callerId":"kms-service","tenantScoped":true,"allowedCommands":["identity.directory.resolve-external-login"]},
+    {"callerId":"workflow-service","tenantScoped":true,"allowedCommands":["identity.directory.resolve-external-login"]}]
   routing:
     configScope: APP
     modules:

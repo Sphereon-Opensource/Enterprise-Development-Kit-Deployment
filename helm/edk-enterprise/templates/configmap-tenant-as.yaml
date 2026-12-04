@@ -181,7 +181,9 @@ data:
       served-commands: "identity.directory.resolve-external-login,invitation.service.*"
       caller-command-restrictions: >-
         [{"callerId":"blob-service","tenantScoped":true,"allowedCommands":["identity.directory.resolve-external-login"]},
-        {"callerId":"portal-service","tenantScoped":true,"allowedCommands":["identity.directory.resolve-external-login"]}]
+        {"callerId":"portal-service","tenantScoped":true,"allowedCommands":["identity.directory.resolve-external-login"]},
+        {"callerId":"kms-service","tenantScoped":true,"allowedCommands":["identity.directory.resolve-external-login"]},
+        {"callerId":"workflow-service","tenantScoped":true,"allowedCommands":["identity.directory.resolve-external-login"]}]
       routing:
         configScope: APP
         modules:

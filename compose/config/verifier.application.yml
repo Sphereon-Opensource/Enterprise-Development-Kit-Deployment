@@ -105,6 +105,17 @@ transport:
   routing:
     configScope: APP
     modules:
+      identity:
+        services:
+          directory:
+            commands:
+              "[identity.directory.resolve-external-login]":
+                target: SERVER
+                transport: GRPC
+                endpoint: grpc://enterprise-tenant-as:9090
+                serviceTokenAudience: enterprise-tenant-as
+                preferServiceTokenOverSessionBearer: true
+                timeoutMs: 10000
       # The semantic model runs in the platform: connector fields resolve their model elements there
       # (model.element.resolve), SEMANTIC_MODEL_ELEMENT attachments get the elements an exchange uses
       # (model.element.scope) and presented claims get their coordinates (model.element.claim-coordinates).

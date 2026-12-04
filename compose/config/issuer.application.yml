@@ -153,6 +153,17 @@ transport:
   routing:
     configScope: APP
     modules:
+      identity:
+        services:
+          directory:
+            commands:
+              "[identity.directory.resolve-external-login]":
+                target: SERVER
+                transport: GRPC
+                endpoint: grpc://enterprise-tenant-as:9090
+                serviceTokenAudience: enterprise-tenant-as
+                preferServiceTokenOverSessionBearer: true
+                timeoutMs: 10000
       # Invitation commands (invitation.service.<command>) route to the tenant authorization server, which owns the
       # invitations of every tenant except the platform tenant. Invitation jobs, credential invitations and their
       # redemption mint, read and reserve invitations there; this service carries only the routed client.
