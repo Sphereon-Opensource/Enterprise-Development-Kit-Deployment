@@ -954,6 +954,42 @@
       ],
       "trust.domains.resolve-tls-server-material": [
         "blob-service"
+      ],
+      "trust.domains.authentication-resolve": [
+        "verifier-service",
+        "wallet-interaction-service"
+      ],
+      "trust.domains.evaluate-credential-issuer": [
+        "verifier-service",
+        "wallet-interaction-service"
+      ],
+      "trust.domains.evaluate-catalog-authorization": [
+        "verifier-service",
+        "wallet-interaction-service"
+      ],
+      "trust.domains.evaluate-verifier": [
+        "wallet-interaction-service"
+      ],
+      "trust.scoped-marks.evaluate": [
+        "verifier-service"
+      ],
+      "organization.case-issuance-approval.verify": [
+        "tenant-as-service"
+      ],
+      "education.europass.outcome-mapping-assets-get": [
+        "issuer-service"
+      ],
+      "oid4vp.dcql.get": [
+        "tenant-as-service"
+      ],
+      "email.service.send": [
+        "tenant-as-service"
+      ],
+      "email.service.send-templated": [
+        "tenant-as-service"
+      ],
+      "email.service.is-available": [
+        "tenant-as-service"
       ]
     }
   }
