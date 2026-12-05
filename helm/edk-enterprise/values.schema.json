@@ -1070,6 +1070,36 @@
           }
         }
       }
+    },
+    "authz": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "policyEngine": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "type": { "type": "string", "enum": ["", "opa", "cedarling"] },
+            "endpoint": { "type": "string" },
+            "policyPath": { "type": "string" },
+            "evaluationPath": { "type": "string" },
+            "healthPath": { "type": "string" },
+            "entityNamespace": { "type": "string" }
+          }
+        },
+        "resourceAuthorization": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "tenants": { "type": "string" },
+            "domainModes": { "type": "string" },
+            "administratorParties": { "type": "string" },
+            "minimumEntitlementRevisions": { "type": "string" },
+            "requirePolicyRevision": { "type": "boolean" },
+            "policyRevisions": { "type": "string" }
+          }
+        }
+      }
     }
   },
   "definitions": {

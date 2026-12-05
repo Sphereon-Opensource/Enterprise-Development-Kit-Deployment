@@ -807,6 +807,9 @@ spec:
             - name: SERVER_REST_AUTH_TRUST_TENANT_REGISTRY_ISSUERS
               value: "true"
             {{- end }}
+            {{- with (include "edk-enterprise.resourceAuthorizationEnv" $) }}
+{{ . | indent 12 }}
+            {{- end }}
             {{- end }}
             {{- if $isAdminConsole }}
             - name: ADMIN_CONSOLE_MODE
@@ -876,6 +879,8 @@ spec:
               {{- end }}
             - name: ADMIN_CONSOLE_THEME_BASE_URL
               value: {{ printf "http://%s:%v" (include "edk-enterprise.serviceName" (dict "root" $ "name" "blob")) (index $.Values.services "blob").restPort | quote }}
+            - name: ADMIN_CONSOLE_USER_MANAGER_BASE_URL
+              value: {{ printf "http://%s:%v" (include "edk-enterprise.serviceName" (dict "root" $ "name" "blob")) (index $.Values.services "blob").restPort | quote }}
             - name: ADMIN_CONSOLE_TENANT_KMS_BASE_URL
               value: {{ printf "http://%s:%v" (include "edk-enterprise.serviceName" (dict "root" $ "name" "tenant-kms")) (index $.Values.services "tenant-kms").restPort | quote }}
             - name: ADMIN_CONSOLE_TENANT_DID_BASE_URL
@@ -915,6 +920,8 @@ spec:
               value: {{ include "edk-enterprise.serviceAudience" (dict "root" $ "name" "platform") | quote }}
               {{- end }}
             - name: ADMIN_CONSOLE_THEME_AUDIENCE
+              value: {{ include "edk-enterprise.serviceAudience" (dict "root" $ "name" "blob") | quote }}
+            - name: ADMIN_CONSOLE_USER_MANAGER_AUDIENCE
               value: {{ include "edk-enterprise.serviceAudience" (dict "root" $ "name" "blob") | quote }}
             - name: NEXT_PUBLIC_THEME_AUDIENCE
               value: {{ include "edk-enterprise.serviceAudience" (dict "root" $ "name" "blob") | quote }}

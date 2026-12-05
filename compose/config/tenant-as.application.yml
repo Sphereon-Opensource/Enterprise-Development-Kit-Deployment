@@ -80,6 +80,10 @@ security:
   "commands.default-required-aal": "aal1"
   workload-trust-policy:
     trusted_service_ids:
+      - service-platform
+      - service-blob
+      - service-workflow
+      - service-portal
       - service-crypto
       - service-data
       - service-oid4vci
@@ -89,6 +93,10 @@ security:
       # The platform's per-tenant signing workload keeps its workload identity here.
       - as-signing-service
     service_client_bindings:
+      "[service-platform]": platform-service
+      "[service-blob]": blob-service
+      "[service-workflow]": workflow-service
+      "[service-portal]": portal-service
       "[service-crypto]": kms-service
       "[service-data]": did-service
       "[service-oid4vci]": issuer-service
@@ -101,7 +109,12 @@ transport:
   # What this service answers on its internal gRPC transport; every other command is refused there. It owns the
   # invitations of every tenant except the platform tenant, and the issuer and verifier call invitation.service.*
   # here. The REST surface and in-process dispatch are not affected.
-  served-commands: "invitation.service.*"
+  served-commands: "identity.directory.resolve-external-login,invitation.service.*"
+  caller-command-restrictions: >-
+    [{"callerId":"blob-service","tenantScoped":true,"allowedCommands":["identity.directory.resolve-external-login"]},
+    {"callerId":"portal-service","tenantScoped":true,"allowedCommands":["identity.directory.resolve-external-login"]},
+    {"callerId":"kms-service","tenantScoped":true,"allowedCommands":["identity.directory.resolve-external-login"]},
+    {"callerId":"workflow-service","tenantScoped":true,"allowedCommands":["identity.directory.resolve-external-login"]}]
   routing:
     configScope: APP
     modules:

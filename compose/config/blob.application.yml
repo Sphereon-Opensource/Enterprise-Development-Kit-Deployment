@@ -28,7 +28,7 @@ server:
     tenant-bound-client-id: true
     audience: enterprise-platform
     # The connector vault's keys stay in tenant KMS custody.
-    allowed-audiences: enterprise-platform,enterprise-tenant-kms
+    allowed-audiences: enterprise-platform,enterprise-tenant-kms,enterprise-tenant-as
 sphereon:
   service:
     id: service-blob
@@ -67,6 +67,17 @@ transport:
   routing:
     configScope: APP
     modules:
+      identity:
+        services:
+          directory:
+            commands:
+              "[identity.directory.resolve-external-login]":
+                target: SERVER
+                transport: GRPC
+                endpoint: grpc://enterprise-tenant-as:9090
+                serviceTokenAudience: enterprise-tenant-as
+                preferServiceTokenOverSessionBearer: true
+                timeoutMs: 10000
       kms:
         serviceTokenAudience: enterprise-platform
         preferServiceTokenOverSessionBearer: true
@@ -235,11 +246,11 @@ security:
   workload-trust-policy:
     trusted_service_ids:
       - service-tenant-as
-      # The branding context of a rendered mail (theme.branding.resolve). This platform acts as kms-service.
+      # The branding context of a rendered mail (theme.branding.resolve).
       - service-platform
     service_client_bindings:
       "[service-tenant-as]": tenant-as-service
-      "[service-platform]": kms-service
+      "[service-platform]": platform-service
 
 # Tenant branding and asset-library writes require a tenant or platform administrator.
 authz:

@@ -1353,3 +1353,21 @@ services:
     env:
       - name: PORT
         value: "3006"
+
+# Optional external OPA/Cedarling PDP and resource-authorization rollout configuration.
+authz:
+  policyEngine:
+    # Optional external PDP type ("opa" or "cedarling") required when resource authorization is enforced.
+    type: ""
+    endpoint: ""
+    policyPath: /v1/data/sphereon/authz
+    evaluationPath: /cedarling/validated-identity/evaluation
+    healthPath: /health
+    entityNamespace: VdxPolicy
+  resourceAuthorization:
+    tenants: ""
+    domainModes: ""
+    administratorParties: ""
+    minimumEntitlementRevisions: ""
+    requirePolicyRevision: false
+    policyRevisions: ""
