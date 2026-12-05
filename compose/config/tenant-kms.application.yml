@@ -30,6 +30,7 @@ server:
     client-secret: ${env:EDK_INTERNAL_CLIENT_SECRET}
     tenant-bound-client-id: true
     audience: enterprise-platform
+    allowed-audiences: enterprise-tenant-kms,enterprise-tenant-as
 sphereon:
   telemetry:
     enabled: true
@@ -66,6 +67,7 @@ security:
   "commands.default-required-aal": "aal1"
   workload-trust-policy:
     trusted_service_ids:
+      - service-platform
       - service-crypto
       - service-data
       - service-oid4vci
@@ -76,6 +78,7 @@ security:
       - service-tenant-as
       - federation-signing-service
     service_client_bindings:
+      "[service-platform]": platform-service
       "[service-crypto]": kms-service
       "[service-data]": did-service
       "[service-oid4vci]": issuer-service
@@ -91,6 +94,17 @@ transport:
     # available before tenant/principal configuration has loaded.
     configScope: APP
     modules:
+      identity:
+        services:
+          directory:
+            commands:
+              "[identity.directory.resolve-external-login]":
+                target: SERVER
+                transport: GRPC
+                endpoint: grpc://enterprise-tenant-as:9090
+                serviceTokenAudience: enterprise-tenant-as
+                preferServiceTokenOverSessionBearer: true
+                timeoutMs: 10000
       platform:
         target: SERVER
         transport: GRPC
