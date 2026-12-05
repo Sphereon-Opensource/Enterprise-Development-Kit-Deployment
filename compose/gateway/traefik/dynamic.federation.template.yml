@@ -49,6 +49,16 @@ http:
       priority: 310
       tls: {}
 
+    # Hosted identity verification pages (/idv/{runId}, /callback, /done) on the tenant host.
+    tenant-as-idv:
+      rule: >-
+        HostRegexp(`^[a-z0-9-]+\.__BASE_DOMAIN_REGEX__$`) &&
+        PathPrefix(`/idv/`)
+      entryPoints: ["websecure"]
+      service: svc-as
+      priority: 310
+      tls: {}
+
     # Platform-owned tenant APIs retain their tenant host context.
     tenant-backend-platform:
 

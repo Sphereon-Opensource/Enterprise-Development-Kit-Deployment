@@ -445,6 +445,10 @@ services:
       EXTERNAL_BASE_URL: ${EDK_ISSUER_EXTERNAL_BASE_URL:-http://localhost:18084}
       EDK_PIPELINE_MASTER_KEK: ${EDK_PIPELINE_MASTER_KEK:?Run scripts/generate-compose-secrets.mjs}
       EDK_PIPELINE_BLIND_INDEX_KEY: ${EDK_PIPELINE_BLIND_INDEX_KEY:?Run scripts/generate-compose-secrets.mjs}
+      # Remote theme resolution (theme.client.base-url): the hosted identity verification pages of credential
+      # invitations take tenant/application branding from the public theme endpoints, as tenant-AS's sign-in does.
+      # Unset it to serve the neutral pages.
+      THEME_CLIENT_BASE_URL: http://enterprise-blob:8080
     volumes:
       - ./config/issuer.application.yml:/app/config/application.yml:ro
       - ${EDK_SECRET_AUTHORITY_ROOT:?Set EDK_SECRET_AUTHORITY_ROOT}/public/central-permit.pub.pem:/app/secret-authority/public/central-permit.pub.pem:ro
