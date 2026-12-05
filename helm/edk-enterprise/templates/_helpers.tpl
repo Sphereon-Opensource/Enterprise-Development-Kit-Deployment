@@ -320,10 +320,6 @@ webauthn:
   rp-id: {{ printf "%s.%s" .Values.gateway.operatorHost (include "edk-enterprise.gateway.baseDomain" .) | quote }}
   rp-id-policy: "${env:EDK_PLATFORM_WEBAUTHN_RP_ID_POLICY:exact-host}"
   allowed-origins: {{ .Values.platform.externalBaseUrl | quote }}
-  attestation-policy: none
-  user-verification: required
-  allowed-transports: "internal,hybrid"
-  backup-state-policy: allow-any
   challenge-ttl-seconds: 300
   level3-prf-enabled: false
 {{- end -}}
@@ -387,6 +383,8 @@ name, or an empty list for services that are not tenant-routed.
 - /logout
 - /account-action
 - /api/account-actions
+{{/* Hosted identity verification pages (/idv/{runId}, /callback, /done) on the tenant host, served by tenant-AS. */}}
+- /idv
 {{/* The invitation REST API (mint, resolve, redeem) is served by its owner, which on tenant hosts is tenant-AS. */}}
 - /api/invitation/v1/invitations
 - /api/invitation/v1/redeem

@@ -152,6 +152,16 @@ http:
       priority: 310
       tls: {}
 
+    # Hosted identity verification pages (/idv/{runId}, /callback, /done) on the tenant host.
+    tenant-as-idv:
+      rule: >-
+        HostRegexp(`^[a-z0-9-]+\.saas\.localtest\.me$`) &&
+        PathPrefix(`/idv/`)
+      entryPoints: ["websecure"]
+      service: svc-as
+      priority: 310
+      tls: {}
+
     # Invitation jobs run where the batch orchestrator runs, the issuer: the job resource and saved recipient
     # sources under /api/invitation/v1. The verification submit paths under /api/oid4vp/v1 belong to the verifier,
     # which forwards the job to the issuer.

@@ -11,6 +11,10 @@ allow if {
     role == required[_]
 }
 
+# A command without an exact role rule is denied. The only other permits are the typed trust and VICAL
+# administration rules, the scheduled trust-source refresh, the satellite workload rules, the process-owned
+# dispatcher rules for oidfed.entity-publication-work.run and the hosted client credential check below.
+
 # Trust-source and LoTE permissions use typed requests built from a validated tenant session.
 allow if {
     input.principal.type in {"USER", "WORKLOAD"}
@@ -21,7 +25,32 @@ allow if {
     input.principal.attributes.tenant_id == input.context.tenantId
 }
 
-# The in-process refresh dispatcher is the only caller that uses this principal type.
+# Managed VICAL authoring evaluates its permission against the ManagedVical resource, for a session whose tenant
+# and actor already match the request. Tenant administrators and VICAL administrators may author; no other role.
+managed_vical_authoring_permissions := {
+    "trust.vical.read",
+    "trust.vical.create",
+    "trust.vical.edit",
+    "trust.vical.validate",
+    "trust.vical.publish",
+    "trust.vical.host",
+}
+
+allow if {
+    input.principal.type in {"USER", "WORKLOAD"}
+    input.action.name in managed_vical_authoring_permissions
+    role := input.principal.attributes.roles[_]
+    role in {"tenant-admin", "vical-admin"}
+    input.resource.type == "ManagedVical"
+    valid_trust_scope
+    input.principal.attributes.tenant_id == input.context.tenantId
+}
+
+# The platform's scheduled trust-source refresh keeps snapshots such as an imported mdoc VICAL from lapsing.
+# It runs in process under its own worker identity (trust.sources.refresh.worker.principal-id). Only that
+# in-process path evaluates the permission with principal type "Principal": a bearer session is always
+# evaluated as USER, WORKLOAD or SERVICE, so a token that claims the worker id does not match. The worker
+# may refresh sources only; managing and activating a source stay with administrators.
 allow if {
     input.action.name == "trust.sources.refresh"
     input.principal.type == "Principal"
@@ -36,7 +65,6 @@ valid_trust_scope if {
     is_string(input.resource.id)
     trim_space(input.resource.id) != ""
 }
-
 
 # East-west calls from the enterprise satellites. Each command is admitted only for the
 # satellite workload clients listed for it in service_rules. The principal is the
@@ -60,17 +88,34 @@ workload_client_id := parts[0] if {
     parts[1] == input.context.tenantId
 }
 
-# Normal AuthZen/OPA decision for the process-owned SERVICE dispatcher only.
-# PolicyRequestNormalizer has replaced the typed resource identity with command
-# identity, retaining the actual typed tenant and bounded batch in attributes.
+# The publication drain opened in process as a workload. The pre-execution hook has command identity only;
+# the typed command checks the actual tenant and batch through its own required authorization.
 allow if {
+    in_process_publication_worker
+    not input.resource.attributes.tenant_id
+    not input.resource.attributes.batch_limit
+}
+
+allow if {
+    in_process_publication_worker
+    input.resource.attributes.tenant_id == input.context.tenantId
+    batch := input.resource.attributes.batch_limit
+    is_number(batch)
+    floor(batch) == batch
+    batch >= 1
+    batch <= 32
+}
+
+# principal_origin is derived by the server. Bearer workloads cannot assert it.
+in_process_publication_worker if {
     input.action.name == "oidfed.entity-publication-work.run"
     input.action.module == "oidfed"
     input.action.service == "entity-publication-work"
     input.action.command == "run"
-    input.principal.type == "user"
+    input.principal.type == "workload"
     input.principal.id == data.federation_publication_policy.worker_id
-    input.context.session_principal_type == "service"
+    input.context.session_principal_type == "workload"
+    input.context.principal_origin == "in_process"
     is_string(input.context.tenantId)
     trim_space(input.context.tenantId) != ""
     input.principal.attributes.tenant_id == input.context.tenantId
@@ -79,6 +124,13 @@ allow if {
     input.resource.attributes.module == "oidfed"
     input.resource.attributes.service == "entity-publication-work"
     input.resource.attributes.command == "run"
+}
+
+# Normal AuthZen/OPA decision for the process-owned SERVICE dispatcher only.
+# PolicyRequestNormalizer has replaced the typed resource identity with command
+# identity, retaining the actual typed tenant and bounded batch in attributes.
+allow if {
+    service_publication_dispatcher
     input.resource.attributes.tenant_id == input.context.tenantId
     is_number(input.resource.attributes.batch_limit)
     floor(input.resource.attributes.batch_limit) == input.resource.attributes.batch_limit
@@ -91,6 +143,14 @@ allow if {
 # exactly the process-owned SERVICE dispatcher for its own session tenant at that stage. The command's
 # own required authorization then evaluates the typed tenant and bounded batch with the rule above.
 allow if {
+    service_publication_dispatcher
+    not input.resource.attributes.tenant_id
+    not input.resource.attributes.batch_limit
+}
+
+# A SERVICE session is evaluated as a user subject. A session established from a bearer token is never
+# the process-owned dispatcher, so a token that claims the worker id does not match.
+service_publication_dispatcher if {
     input.action.name == "oidfed.entity-publication-work.run"
     input.action.module == "oidfed"
     input.action.service == "entity-publication-work"
@@ -98,6 +158,7 @@ allow if {
     input.principal.type == "user"
     input.principal.id == data.federation_publication_policy.worker_id
     input.context.session_principal_type == "service"
+    not input.context.principal_origin == "bearer"
     is_string(input.context.tenantId)
     trim_space(input.context.tenantId) != ""
     input.principal.attributes.tenant_id == input.context.tenantId
@@ -106,29 +167,26 @@ allow if {
     input.resource.attributes.module == "oidfed"
     input.resource.attributes.service == "entity-publication-work"
     input.resource.attributes.command == "run"
-    not input.resource.attributes.tenant_id
-    not input.resource.attributes.batch_limit
 }
 
 # Hosted client credential comparison stays at the secret authority. Admit only the
 # tenant-AS bootstrap workload in its own tenant. The receiver rechecks attestation and binding.
 allow if {
-  lower(input.principal.type) == "workload"
-  input.context.session_principal_type == "workload"
-  is_string(input.context.tenantId)
-  not input.context.tenantId in {"", "platform", "<anonymous>", "anonymous", "default"}
-  input.principal.attributes.tenant_id == input.context.tenantId
-  hosted_oauth_authority_tenant_as_actor
-  input.resource.type == "command"
-  input.action.name == "secret.oauth-client.verify-at-authority"
-  input.resource.id == input.action.name
-}
-
-
-hosted_oauth_authority_tenant_as_actor if {
-  input.principal.id == "tenant-as-service"
+    lower(input.principal.type) == "workload"
+    input.context.session_principal_type == "workload"
+    is_string(input.context.tenantId)
+    not input.context.tenantId in {"", "platform", "<anonymous>", "anonymous", "default"}
+    input.principal.attributes.tenant_id == input.context.tenantId
+    hosted_oauth_authority_tenant_as_actor
+    input.resource.type == "command"
+    input.action.name == "secret.oauth-client.verify-at-authority"
+    input.resource.id == input.action.name
 }
 
 hosted_oauth_authority_tenant_as_actor if {
-  input.principal.id == sprintf("tenant-as-service:%s", [input.context.tenantId])
+    input.principal.id == "tenant-as-service"
+}
+
+hosted_oauth_authority_tenant_as_actor if {
+    input.principal.id == sprintf("tenant-as-service:%s", [input.context.tenantId])
 }
