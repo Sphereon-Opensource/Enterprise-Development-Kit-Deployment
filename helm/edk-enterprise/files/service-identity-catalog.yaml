@@ -48,7 +48,6 @@ roles:
     defaultStsAudience: platform
     extraStsAudiences:
       - tenant-kms
-      - tenant-as
     grpcReceiver: true
     peersIn:
       - workflow
@@ -262,6 +261,7 @@ roles:
     extraStsAudiences:
       - wallet-onboarding
       - tenant-kms
+      - tenant-as
     grpcReceiver: true
     peersIn:
       - wallet-interaction
@@ -281,6 +281,7 @@ roles:
       - tenant-kms
       - wallet-unit
       - business-wallet-runtime
+      - tenant-as
     grpcReceiver: true
     peersIn:
       - issuer

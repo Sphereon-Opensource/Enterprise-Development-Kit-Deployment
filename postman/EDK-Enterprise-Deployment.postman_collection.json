@@ -598,7 +598,7 @@
     },
     {
       "name": "2. Tenant owner: create a service client",
-      "description": "Your applications call the tenant APIs with a **service client**: an OAuth2 client of the tenant's own authorization server that uses the client-credentials grant, with no user involved. Create it here once as the tenant owner, or in the admin console under **Authorization server > Clients**. Either way, put its id and secret in `serviceClientId` and `serviceClientSecret`.\n\n**Sign in:** open this folder, go to **Authorization** and choose **Get New Access Token**. Sign in as the tenant owner (the account you activated with the owner link), then choose **Use Token**.\n\nDocumentation: https://docs.sphereon.com/edk/guides/journeys/platform-foundations/authorization-server",
+      "description": "Your applications call the tenant APIs with a **service client**: an OAuth2 client of the tenant's own authorization server that uses the client-credentials grant, with no user involved. Create it here once as the tenant owner, or in the admin console under **Authorization server > Clients**. Either way, put its id and secret in `serviceClientId` and `serviceClientSecret`.\n\n**Sign in:** open this folder, go to **Authorization** and choose **Get New Access Token**. Sign in as the tenant owner (the account you activated with the owner link), then choose **Use Token**.\n\nThe platform operator folder remembers the tenant ID. When starting here directly, set the tenantId variable in your environment to the UUID shown in the admin console for your tenant.\n\nDocumentation: https://docs.sphereon.com/edk/guides/journeys/platform-foundations/authorization-server",
       "auth": {
         "type": "oauth2",
         "oauth2": [
@@ -680,12 +680,17 @@
                 "exec": [
                   "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
                   "if ([200].includes(pm.response.code)) {",
+                  "  const tenantId = pm.variables.replaceIn('{{tenantId}}');",
                   "  const slug = pm.variables.replaceIn('{{tenantSlug}}');",
-                  "  const servers = pm.response.json().items || [];",
-                  "  const server = servers.find(s => (s.endpoints || []).some(e => e.pathPrefix === '/as/' + slug)) || servers[0];",
-                  "  pm.collectionVariables.set('authorizationServerId', server.id);",
-                  "  pm.collectionVariables.set('tenantId', server.links.settings.split('/tenants/')[1].split('/')[0]);",
-                  "  console.log('Default authorization server ' + server.id + ', tenantId ' + pm.collectionVariables.get('tenantId'));",
+                  "  const issuer = pm.variables.replaceIn('https://{{tenantSlug}}.{{baseDomain}}/as/{{tenantSlug}}');",
+                  "  const servers = pm.response.json().items;",
+                  "  pm.expect(servers, 'authorization servers response').to.be.an('array');",
+                  "  const defaults = servers.filter(server => server.tenantId === tenantId && server.slug === slug &&",
+                  "    server.issuer === issuer && server.deployment === 'HOSTED' && server.lifecycle === 'ACTIVE' &&",
+                  "    Array.isArray(server.defaultForPurposes) && server.defaultForPurposes.includes('GENERAL'));",
+                  "  pm.expect(defaults.length, 'tenant hosted default').to.eql(1);",
+                  "  pm.expect(defaults[0].id, 'hosted default ID').to.match(/^[a-f0-9]{8}-[a-f0-9-]{27}$/i);",
+                  "  pm.collectionVariables.set('authorizationServerId', defaults[0].id);",
                   "}"
                 ]
               }
@@ -694,8 +699,8 @@
           "request": {
             "method": "GET",
             "header": [],
-            "url": "https://{{tenantSlug}}.{{baseDomain}}/api/oauth2/v1/servers",
-            "description": "The tenant's default authorization server is the one served at `/as/<tenantSlug>`. Its id, and the tenant id, are stored for the next requests."
+            "url": "https://{{tenantSlug}}.{{baseDomain}}/api/platform/config/v1/tenants/{{tenantId}}/authorization-servers?page=0&size=100",
+            "description": "Finds the active hosted server that handles general sign-in for this tenant and saves its ID for the next requests."
           },
           "response": []
         },

@@ -30,6 +30,7 @@ export const secretKeys = [
   'EDK_PIPELINE_MASTER_KEK',
   'EDK_PIPELINE_BLIND_INDEX_KEY',
   'EDK_FEDERATION_SESSION_ENCRYPTION_KEY',
+  'EDK_SCIM_QUARANTINE_ENCRYPTION_KEY',
   'EDK_OIDFED_DB_PASSWORD',
   'EDK_OIDFED_RUNTIME_DB_PASSWORD',
 ]
@@ -49,7 +50,9 @@ const publishedExamples = new Set([
   'hTOiPZSnQtL3eL_XLJR46xbvCrKmh6equWPqukhTVEA',
 ])
 const isPublished = value => publishedExamples.has(value) || value.startsWith('replace-me-')
-const newSecret = key => randomBytes(32).toString(key === 'EDK_FEDERATION_SESSION_ENCRYPTION_KEY' ? 'base64' : 'base64url')
+// Tenant encryption keys are read as standard base64; every other secret is base64url.
+export const standardBase64Keys = new Set(['EDK_FEDERATION_SESSION_ENCRYPTION_KEY', 'EDK_SCIM_QUARANTINE_ENCRYPTION_KEY'])
+const newSecret = key => randomBytes(32).toString(standardBase64Keys.has(key) ? 'base64' : 'base64url')
 
 function parseAssignments(text, source) {
   const values = new Map()

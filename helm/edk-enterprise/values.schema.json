@@ -830,6 +830,15 @@
         "activeKeyId": { "type": "string", "minLength": 1 }
       }
     },
+    "scimQuarantineEncryption": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["existingSecret", "key"],
+      "properties": {
+        "existingSecret": { "type": "string" },
+        "key": { "type": "string", "minLength": 1 }
+      }
+    },
     "license": {
       "type": "object",
       "additionalProperties": true,

@@ -580,7 +580,7 @@ serviceIdentity:
     tenant-as: "/as,/authorize,/login,/logout,/token,/par,/.well-known,/internal/preauth,/internal/jwks,/introspect,/account-action,/api/account-actions,/idv"
     tenant-kms: ""
     did: "/.well-known"
-    blob: "/public/assets"
+    blob: "/public/assets,/.well-known/oauth-protected-resource,/.well-known/authzen-configuration"
     issuer: "/oid4vci,/credential,/deferredCredential,/nonce,/notification,/.well-known,/public/statuslists,/public/schema,/public/assets,/public/catalogs,/credentials/offers"
     verifier: "/oid4vp/request-uri,/oid4vp/auth/response,/.well-known"
     wallet-unit: ""
@@ -655,6 +655,19 @@ federationSessionEncryption:
   existingSecret: ""
   key: federation-session-encryption-key
   activeKeyId: federation.session.v1
+
+# Key for SCIM quarantine payloads: failed directory writes the platform keeps,
+# encrypted, so an administrator can retry or discard them. It is always key id
+# scim.quarantine.v1 and is never the federation key or any active key; there is
+# no fallback. Reference an existing Secret holding an independent 32-byte
+# standard base64 value under `key`. The chart never generates key material.
+# Optional at start-up; quarantine refuses until it is set. Without it SCIM
+# provisioning still works, but a failed write is not kept and the platform
+# reports SCIM_ENCRYPTION_KEY_MISSING. scripts/upgrade-helm.sh generates the key
+# in the runtime Secret when it is missing and points this value at it.
+scimQuarantineEncryption:
+  existingSecret: ""
+  key: scim-quarantine-encryption-key
 
 license:
   # Optional explicit installation pin for the license gate. Leave empty during

@@ -315,6 +315,17 @@ data:
       vdx.template:
         type: database
         scope-binding: APP
+    # The connector vault (connector.vault.store-id): Forms submissions, protected case payloads and connector HTTP
+    # payloads. This file replaces the image's packaged application.yml, so the store is declared here as in that file.
+    # `database` keeps the ciphertext in the tenant's own database (blob_store), so it needs no volume.
+    blob:
+      stores:
+        connector-vault:
+          type: database
+          scopeBinding: TENANT
+    connector:
+      vault:
+        store-id: connector-vault
     # Control-plane bootstrap inputs for the `platform` tenant, its hosted
     # authorization server, and the operator owner. The platform provisions
     # these on first boot and the steps are idempotent across restarts.
@@ -854,6 +865,15 @@ data:
     # First-boot operator owner and installation identity for the control-plane.
     app:
       deployment-mode: {{ $bootstrap.deploymentMode | quote }}
+      {{- if .Values.scimQuarantineEncryption.existingSecret }}
+      # SCIM quarantine payloads use their own key id, never an active key.
+      security:
+        encryption:
+          keys:
+            scim:
+              quarantine:
+                v1: ${env:SCIM_QUARANTINE_ENCRYPTION_KEY:}
+      {{- end }}
     platform:
       # The platform migrates every schema of the installation. The schemas only the wallet services use
       # are created when one of those workloads is enabled.

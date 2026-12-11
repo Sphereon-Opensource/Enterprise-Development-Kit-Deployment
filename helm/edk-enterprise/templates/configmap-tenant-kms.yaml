@@ -42,7 +42,7 @@ data:
         client-secret: ${env:EDK_INTERNAL_CLIENT_SECRET}
         tenant-bound-client-id: true
         audience: {{ include "edk-enterprise.serviceAudience" (dict "root" . "name" "platform") | quote }}
-        allowed-audiences: {{ printf "%s,%s" (include "edk-enterprise.serviceAudience" (dict "root" . "name" "tenant-kms")) (include "edk-enterprise.serviceAudience" (dict "root" . "name" "tenant-as")) | quote }}
+        allowed-audiences: {{ include "edk-enterprise.serviceAudience" (dict "root" . "name" "tenant-kms") | quote }}
     # Workload identities the tenant KMS trusts on east-west command-transport
     # calls, each bound to the client id of the service token the caller presents.
     # Tenant and principal claims are taken only from the validated workload JWT.
@@ -98,19 +98,6 @@ data:
         # available before tenant/principal configuration has loaded.
         configScope: APP
         modules:
-          {{- if and .Values.serviceIdentity.internalClientExistingSecret (index .Values.services "tenant-as").enabled }}
-          identity:
-            services:
-              directory:
-                commands:
-                  "[identity.directory.resolve-external-login]":
-                    target: SERVER
-                    transport: GRPC
-                    endpoint: {{ printf "grpc://%s:%v" (include "edk-enterprise.serviceName" (dict "root" . "name" "tenant-as")) .Values.grpc.port | quote }}
-                    serviceTokenAudience: {{ include "edk-enterprise.serviceAudience" (dict "root" . "name" "tenant-as") | quote }}
-                    preferServiceTokenOverSessionBearer: true
-                    timeoutMs: 10000
-          {{- end }}
           # Tenant-KMS is the only caller of the platform identity Service.
           # Identity-ready is /health/identity (gRPC + token/JWKS), not /ready.
           platform:

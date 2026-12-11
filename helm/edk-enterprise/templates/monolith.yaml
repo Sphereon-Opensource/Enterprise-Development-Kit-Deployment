@@ -52,6 +52,12 @@ data:
           activeKeyId: {{ .Values.federationSessionEncryption.activeKeyId | quote }}
           keys:
             {{ .Values.federationSessionEncryption.activeKeyId | quote }}: ${env:FEDERATION_SESSION_ENCRYPTION_KEY}
+            {{- if .Values.scimQuarantineEncryption.existingSecret }}
+            # SCIM quarantine payloads use their own key id, never the active key.
+            scim:
+              quarantine:
+                v1: ${env:SCIM_QUARANTINE_ENCRYPTION_KEY:}
+            {{- end }}
     # Trust and identity services are co-located in the monolith. Read anchor
     # identifiers from the durable tenant PostgreSQL repository so the stored
     # protection envelope remains authoritative during matching.
@@ -246,6 +252,10 @@ spec:
             {{- if .Values.federationSessionEncryption.existingSecret }}
             - name: FEDERATION_SESSION_ENCRYPTION_KEY
               valueFrom: { secretKeyRef: { name: {{ .Values.federationSessionEncryption.existingSecret | quote }}, key: {{ .Values.federationSessionEncryption.key | quote }} } }
+            {{- end }}
+            {{- if .Values.scimQuarantineEncryption.existingSecret }}
+            - name: SCIM_QUARANTINE_ENCRYPTION_KEY
+              valueFrom: { secretKeyRef: { name: {{ .Values.scimQuarantineEncryption.existingSecret | quote }}, key: {{ .Values.scimQuarantineEncryption.key | quote }}, optional: true } }
             {{- end }}
             - name: APP_PROFILE
               value: container
