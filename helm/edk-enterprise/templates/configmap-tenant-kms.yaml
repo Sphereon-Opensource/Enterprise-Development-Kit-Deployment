@@ -55,6 +55,9 @@ data:
           {{- if (index .Values.services "did").enabled }}
           - {{ index .Values.serviceIdentity.serviceIds "did" | quote }}
           {{- end }}
+          {{- if (index .Values.services "blob").enabled }}
+          - {{ index .Values.serviceIdentity.serviceIds "blob" | quote }}
+          {{- end }}
           {{- if (index .Values.services "issuer").enabled }}
           - {{ index .Values.serviceIdentity.serviceIds "issuer" | quote }}
           {{- end }}
@@ -75,6 +78,9 @@ data:
           "[{{ index .Values.serviceIdentity.serviceIds "platform" }}]": {{ index .Values.serviceIdentity.clientIds "platform" | quote }}
           {{- if (index .Values.services "did").enabled }}
           "[{{ index .Values.serviceIdentity.serviceIds "did" }}]": {{ index .Values.serviceIdentity.clientIds "did" | quote }}
+          {{- end }}
+          {{- if (index .Values.services "blob").enabled }}
+          "[{{ index .Values.serviceIdentity.serviceIds "blob" }}]": {{ index .Values.serviceIdentity.clientIds "blob" | quote }}
           {{- end }}
           {{- if (index .Values.services "issuer").enabled }}
           "[{{ index .Values.serviceIdentity.serviceIds "issuer" }}]": {{ index .Values.serviceIdentity.clientIds "issuer" | quote }}

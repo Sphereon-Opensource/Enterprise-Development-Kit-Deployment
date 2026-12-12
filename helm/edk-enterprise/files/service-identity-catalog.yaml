@@ -240,6 +240,7 @@ roles:
     defaultStsAudience: platform
     extraStsAudiences:
       - blob
+      - tenant-kms
       - tenant-as
     grpcReceiver: true
     peersIn:

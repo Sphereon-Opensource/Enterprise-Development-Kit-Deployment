@@ -128,10 +128,25 @@ data:
         client-secret: ${env:EDK_INTERNAL_CLIENT_SECRET}
         tenant-bound-client-id: true
         audience: {{ include "edk-enterprise.serviceAudience" (dict "root" . "name" "platform") | quote }}
-        allowed-audiences: {{ include "edk-enterprise.platformAudienceWithIdentityOwner" (dict "root" . "roles" (list "platform")) | quote }}
+        allowed-audiences: {{ include "edk-enterprise.platformAudienceWithIdentityOwner" (dict "root" . "roles" (list "platform" "tenant-kms")) | quote }}
     transport:
       routing:
         configScope: APP
+        platform-tenant:
+          kms:
+            serviceTokenAudience: {{ include "edk-enterprise.serviceAudience" (dict "root" . "name" "platform") | quote }}
+            preferServiceTokenOverSessionBearer: true
+            services:
+              key: &blobPlatformKmsGrpcRoute
+                target: SERVER
+                transport: GRPC
+                endpoint: {{ printf "grpc://%s:%v" (include "edk-enterprise.serviceName" (dict "root" . "name" "platform")) .Values.grpc.port | quote }}
+              keys: *blobPlatformKmsGrpcRoute
+              leaf: *blobPlatformKmsGrpcRoute
+              signature: *blobPlatformKmsGrpcRoute
+              mac: *blobPlatformKmsGrpcRoute
+              encryption: *blobPlatformKmsGrpcRoute
+              ecdh: *blobPlatformKmsGrpcRoute
         modules:
           {{- if and .Values.serviceIdentity.internalClientExistingSecret (index .Values.services "tenant-as").enabled }}
           identity:
@@ -148,18 +163,19 @@ data:
           {{- end }}
 {{ include "edk-enterprise.remotePlatformRoutingModules" . | indent 10 }}
           kms:
-            serviceTokenAudience: {{ include "edk-enterprise.serviceAudience" (dict "root" . "name" "platform") | quote }}
+            serviceTokenAudience: {{ include "edk-enterprise.serviceAudience" (dict "root" . "name" "tenant-kms") | quote }}
             preferServiceTokenOverSessionBearer: true
             services:
-              key: &blobPlatformKmsGrpcRoute
+              key: &blobTenantKmsGrpcRoute
                 target: SERVER
                 transport: GRPC
-                endpoint: {{ printf "grpc://%s:%v" (include "edk-enterprise.serviceName" (dict "root" . "name" "platform")) .Values.grpc.port | quote }}
-              keys: *blobPlatformKmsGrpcRoute
-              signature: *blobPlatformKmsGrpcRoute
-              mac: *blobPlatformKmsGrpcRoute
-              encryption: *blobPlatformKmsGrpcRoute
-              ecdh: *blobPlatformKmsGrpcRoute
+                endpoint: {{ printf "grpc://%s:%v" (include "edk-enterprise.serviceName" (dict "root" . "name" "tenant-kms")) .Values.grpc.port | quote }}
+              keys: *blobTenantKmsGrpcRoute
+              leaf: *blobTenantKmsGrpcRoute
+              signature: *blobTenantKmsGrpcRoute
+              mac: *blobTenantKmsGrpcRoute
+              encryption: *blobTenantKmsGrpcRoute
+              ecdh: *blobTenantKmsGrpcRoute
           secret:
             target: SERVER
             transport: GRPC

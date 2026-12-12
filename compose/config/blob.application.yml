@@ -67,6 +67,22 @@ transport:
     port: 9090
   routing:
     configScope: APP
+    # Platform-tenant sessions keep vault encryption, manifest signing, and identifier protection on platform KMS.
+    platform-tenant:
+      kms:
+        serviceTokenAudience: enterprise-platform
+        preferServiceTokenOverSessionBearer: true
+        services:
+          key: &blobPlatformKmsGrpcRoute
+            target: SERVER
+            transport: GRPC
+            endpoint: grpc://enterprise-platform:9090
+          keys: *blobPlatformKmsGrpcRoute
+          leaf: *blobPlatformKmsGrpcRoute
+          signature: *blobPlatformKmsGrpcRoute
+          mac: *blobPlatformKmsGrpcRoute
+          encryption: *blobPlatformKmsGrpcRoute
+          ecdh: *blobPlatformKmsGrpcRoute
     modules:
       identity:
         services:
@@ -79,30 +95,21 @@ transport:
                 serviceTokenAudience: enterprise-tenant-as
                 preferServiceTokenOverSessionBearer: true
                 timeoutMs: 10000
+      # Customer-tenant vault, tabular row keys, and user/party identifier protection run in tenant-KMS custody.
       kms:
-        serviceTokenAudience: enterprise-platform
+        serviceTokenAudience: enterprise-tenant-kms
         preferServiceTokenOverSessionBearer: true
         services:
-          key:
+          key: &blobTenantKmsGrpcRoute
             target: SERVER
             transport: GRPC
-            endpoint: grpc://enterprise-platform:9090
-            commands:
-              # The connector vault keys and the keys of encrypted reusable rosters (tabular rows) stay in tenant KMS custody; tenant KMS runs each operation.
-              "[kms.key.vault-managed-operation]":
-                target: SERVER
-                transport: GRPC
-                endpoint: grpc://enterprise-tenant-kms:9090
-                serviceTokenAudience: enterprise-tenant-kms
-                preferServiceTokenOverSessionBearer: true
-          keys: &blobPlatformKmsGrpcRoute
-            target: SERVER
-            transport: GRPC
-            endpoint: grpc://enterprise-platform:9090
-          signature: *blobPlatformKmsGrpcRoute
-          mac: *blobPlatformKmsGrpcRoute
-          encryption: *blobPlatformKmsGrpcRoute
-          ecdh: *blobPlatformKmsGrpcRoute
+            endpoint: grpc://enterprise-tenant-kms:9090
+          keys: *blobTenantKmsGrpcRoute
+          leaf: *blobTenantKmsGrpcRoute
+          signature: *blobTenantKmsGrpcRoute
+          mac: *blobTenantKmsGrpcRoute
+          encryption: *blobTenantKmsGrpcRoute
+          ecdh: *blobTenantKmsGrpcRoute
       # Trust domains live on the platform: connector activation and outbound TLS read endpoint trust there.
       trust:
         target: SERVER
