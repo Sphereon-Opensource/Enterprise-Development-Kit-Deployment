@@ -36,10 +36,18 @@ class IdentityOwnerDeploymentTest(unittest.TestCase):
         self.assertEqual(sts["kms"]["client-id"], "kms-service")
         self.assertIn(AUDIENCE, sts["blob"]["allowed-access-token-audiences"].split(","))
 
-    def assert_blob_configuration(self, config, endpoint):
+    def assert_blob_configuration(self, config, endpoint, platform_endpoint):
         client = config["server"]["service-identity"]
         self.assertEqual(client["client-id"], "blob-service")
         self.assertIn(AUDIENCE, client["allowed-audiences"].split(","))
+        self.assertIn("enterprise-platform", client["allowed-audiences"].split(","))
+        custody_service = config["transport"]["routing"]["modules"]["[authorization-server]"]["services"]["[workload-key-custody]"]
+        self.assertEqual(set(custody_service), {"commands"})
+        self.assertEqual(set(custody_service["commands"]), {"[authorization-server.workload-key-custody.get]"})
+        custody = custody_service["commands"]["[authorization-server.workload-key-custody.get]"]
+        self.assertEqual((custody["target"], custody["transport"], custody["serviceTokenAudience"], custody["endpoint"]),
+                         ("SERVER", "GRPC", "enterprise-platform", platform_endpoint))
+        self.assertIs(custody["preferServiceTokenOverSessionBearer"], True)
         directory = config["transport"]["routing"]["modules"]["identity"]["services"]["directory"]
         self.assertEqual(set(directory["commands"]), {"[" + COMMAND + "]"})
         route = directory["commands"]["[" + COMMAND + "]"]
@@ -73,7 +81,7 @@ class IdentityOwnerDeploymentTest(unittest.TestCase):
             with self.subTest(service=service):
                 self.assert_no_identity_lookup(yaml.safe_load((ROOT / "compose/config" / f"{service}.application.yml").read_text()))
         self.assert_blob_configuration(yaml.safe_load((ROOT / "compose/config/blob.application.yml").read_text()),
-                                       "grpc://enterprise-tenant-as:9090")
+                                       "grpc://enterprise-tenant-as:9090", "grpc://enterprise-platform:9090")
 
     def test_rendered_helm_deployment(self):
         settings = [
@@ -107,7 +115,10 @@ class IdentityOwnerDeploymentTest(unittest.TestCase):
         owner_port = next(entry["port"] for entry in owner_service["spec"]["ports"] if entry["name"] == "grpc")
         route = configs["rollout-edk-enterprise-platform-db-override"]["transport"]["routing"]["modules"]["identity"]["services"]["directory"]["commands"]["[" + COMMAND + "]"]
         self.assertEqual(route["endpoint"], f"grpc://{owner_service['metadata']['name']}:{owner_port}")
-        self.assert_blob_configuration(configs["rollout-edk-enterprise-blob-config"], route["endpoint"])
+        platform = next(doc for doc in objects if doc["kind"] == "Service" and doc["metadata"]["name"].endswith("-platform"))
+        platform_port = next(entry["port"] for entry in platform["spec"]["ports"] if entry["name"] == "grpc")
+        self.assert_blob_configuration(configs["rollout-edk-enterprise-blob-config"], route["endpoint"],
+                                       f"grpc://{platform['metadata']['name']}:{platform_port}")
         owner = next(doc for doc in objects if doc["kind"] == "Deployment" and doc["metadata"]["name"] == owner_service["metadata"]["name"])
         env = {item["name"]: item.get("value") for container in owner["spec"]["template"]["spec"]["containers"] for item in container.get("env", [])}
         self.assertEqual((env["GRPC_ENABLED"], env["GRPC_AUTH_MODE"]), ("true", "service-jwt"))

@@ -84,6 +84,17 @@ transport:
           encryption: *blobPlatformKmsGrpcRoute
           ecdh: *blobPlatformKmsGrpcRoute
     modules:
+      "[authorization-server]":
+        services:
+          "[workload-key-custody]":
+            commands:
+              "[authorization-server.workload-key-custody.get]":
+                target: SERVER
+                transport: GRPC
+                endpoint: grpc://enterprise-platform:9090
+                serviceTokenAudience: enterprise-platform
+                preferServiceTokenOverSessionBearer: true
+                timeoutMs: 10000
       identity:
         services:
           directory:

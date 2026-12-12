@@ -813,6 +813,15 @@ application:
       # name as a request-scoped override. Never seed a placeholder customer.
       roles: platform-admin
 app:
+  security:
+    encryption:
+      # The platform serves SCIM. Failed directory writes kept for an administrator to
+      # retry are encrypted under their own key id, scim.quarantine.v1, never under an
+      # active key. Without it, failed writes are not kept and the error names this setting.
+      keys:
+        scim:
+          quarantine:
+            v1: ${env:SCIM_QUARANTINE_ENCRYPTION_KEY:}
   # Dev unlocks the break-glass operator credential below; prod requires the
   # invitation flow instead.
   deployment-mode: ${env:EDK_DEPLOYMENT_MODE:prod}
