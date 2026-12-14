@@ -22,6 +22,7 @@ server:
       # compose service DNS/hairpin routing; tenant workload services below
       # still use the compose hostname for cross-container validation.
       issuer: ${env:EXTERNAL_BASE_URL}
+      platform-issuer: ${env:EXTERNAL_BASE_URL}
       jwks-uri: http://localhost:18080/.well-known/jwks.json
       # Tenant-scoped platform-config APIs accept only issuers that resolve to an
       # active OAUTH2_AUTHORIZATION_SERVER binding in the server-owned registry.
