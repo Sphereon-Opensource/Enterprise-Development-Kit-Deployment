@@ -67,6 +67,9 @@ data:
     # Supply the same durable owner-bootstrap contract as the distributed
     # platform process. The monolith overlay replaces the packaged container
     # config, so omitting these fields silently deferred owner provisioning.
+    platform:
+      operator:
+        require-tenant-switch-reason: {{ .Values.platform.requireTenantSwitchReason | quote }}
     application:
       tenant:
         id: "platform"

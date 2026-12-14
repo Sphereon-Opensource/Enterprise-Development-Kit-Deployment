@@ -829,6 +829,8 @@ auth:
   login:
     require-application: false
 platform:
+  operator:
+    require-tenant-switch-reason: ${env:EDK_REQUIRE_TENANT_SWITCH_REASON:true}
   # The platform migrates every schema of the installation. This kit installs no wallet services, so the
   # schemas only they use are not created in the tenant storage. Set this to true when wallet services are
   # added to the installation, before they start.

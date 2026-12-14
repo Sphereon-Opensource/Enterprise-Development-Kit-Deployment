@@ -875,6 +875,8 @@ data:
                 v1: ${env:SCIM_QUARANTINE_ENCRYPTION_KEY:}
       {{- end }}
     platform:
+      operator:
+        require-tenant-switch-reason: {{ .Values.platform.requireTenantSwitchReason | quote }}
       # The platform migrates every schema of the installation. The schemas only the wallet services use
       # are created when one of those workloads is enabled.
       migration:

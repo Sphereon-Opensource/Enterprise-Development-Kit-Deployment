@@ -420,6 +420,8 @@ blobPersistence:
 # (templates/configmap.yaml -> application-container.yml) and the steps are
 # idempotent across restarts.
 platform:
+  # Require a reason before an operator enters another tenant.
+  requireTenantSwitchReason: true
   # The platform authorization server's external base URL, used as its token
   # issuer (`iss`). The satellites trust this value as their platform-issuer when
   # validating east-west platform bearers. It must equal the EXTERNAL_BASE_URL the
