@@ -208,6 +208,14 @@ test('publication PDP admits the deployed workload clients for tenant distributi
   }
 })
 
+test('only the blob service may read workload key custody through the publication PDP', () => {
+  const {role_rules: roles, service_rules: services} =
+    JSON.parse(readConfig('compose/federation-publication-pdp/federation-publication-policy-data.json')).federation_publication_policy
+  const command = 'authorization-server.workload-key-custody.get'
+  assert.deepEqual(services[command], ['blob-service'])
+  assert.ok(!Object.hasOwn(roles, command))
+})
+
 test('publication PDP platform configuration inherits current base service settings', () => {
   const base = readConfig('compose/config/platform.application.yml').replaceAll('\r\n', '\n')
   const overlay = readConfig('compose/federation-publication-pdp/platform.application.yml').replaceAll('\r\n', '\n')

@@ -35,6 +35,12 @@ data:
           activeKeyId: {{ .Values.federationSessionEncryption.activeKeyId | quote }}
           keys:
             {{ .Values.federationSessionEncryption.activeKeyId | quote }}: ${env:FEDERATION_SESSION_ENCRYPTION_KEY}
+            {{- if .Values.scimQuarantineEncryption.existingSecret }}
+            # SCIM quarantine payloads use their own key id, never the active key.
+            scim:
+              quarantine:
+                v1: ${env:SCIM_QUARANTINE_ENCRYPTION_KEY:}
+            {{- end }}
     config:
       providers:
         platform-config-remote:
@@ -182,7 +188,6 @@ data:
       caller-command-restrictions: >-
         [{"callerId":"blob-service","tenantScoped":true,"allowedCommands":["identity.directory.resolve-external-login"]},
         {"callerId":"portal-service","tenantScoped":true,"allowedCommands":["identity.directory.resolve-external-login"]},
-        {"callerId":"kms-service","tenantScoped":true,"allowedCommands":["identity.directory.resolve-external-login"]},
         {"callerId":"workflow-service","tenantScoped":true,"allowedCommands":["identity.directory.resolve-external-login"]}]
       routing:
         configScope: APP

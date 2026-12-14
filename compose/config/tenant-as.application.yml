@@ -113,7 +113,6 @@ transport:
   caller-command-restrictions: >-
     [{"callerId":"blob-service","tenantScoped":true,"allowedCommands":["identity.directory.resolve-external-login"]},
     {"callerId":"portal-service","tenantScoped":true,"allowedCommands":["identity.directory.resolve-external-login"]},
-    {"callerId":"kms-service","tenantScoped":true,"allowedCommands":["identity.directory.resolve-external-login"]},
     {"callerId":"workflow-service","tenantScoped":true,"allowedCommands":["identity.directory.resolve-external-login"]}]
   routing:
     configScope: APP
@@ -413,6 +412,12 @@ app:
         federation:
           session:
             v1: ${env:FEDERATION_SESSION_ENCRYPTION_KEY}
+        # SCIM quarantine payloads (failed directory writes kept for an administrator to
+        # retry) use their own key id and never the active key above. Without it, failed
+        # writes are not kept and the error names this setting.
+        scim:
+          quarantine:
+            v1: ${env:SCIM_QUARANTINE_ENCRYPTION_KEY:}
   deployment-mode: ${env:EDK_DEPLOYMENT_MODE:prod}
 auth:
   login:

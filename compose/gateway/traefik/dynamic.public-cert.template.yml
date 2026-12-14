@@ -194,8 +194,23 @@ http:
         HostRegexp(`^[a-z0-9-]+\.__BASE_DOMAIN_REGEX__$`) &&
         (PathPrefix(`/api/blob-store/v1`) ||
          PathPrefix(`/api/users/v1`) ||
+         PathPrefix(`/api/access/v1`) ||
          PathPrefix(`/api/v1/schemas`) ||
          PathPrefix(`/api/claimmapping/v1`))
+      entryPoints: ["websecure"]
+      service: svc-blob
+      priority: 310
+      tls: {}
+
+    # Public RFC 9728 protected resource metadata (with its path suffix) and the
+    # AuthZEN PDP metadata. The data service carries the user store and the
+    # tenant's authorization server catalog; the tenant comes from the host.
+    tenant-wellknown-resource-metadata:
+      rule: >-
+        HostRegexp(`^[a-z0-9-]+\.__BASE_DOMAIN_REGEX__$`) &&
+        (Path(`/.well-known/oauth-protected-resource`) ||
+         PathPrefix(`/.well-known/oauth-protected-resource/`) ||
+         Path(`/.well-known/authzen-configuration`))
       entryPoints: ["websecure"]
       service: svc-blob
       priority: 310

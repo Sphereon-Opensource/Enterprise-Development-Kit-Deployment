@@ -152,7 +152,8 @@ kubectl --namespace edk create secret generic edk-runtime-secrets `
   --from-literal=trust-domain-service-client-secret='<independent-secret>' `
   --from-literal=as-signing-service-client-secret='<independent-secret>' `
   --from-literal=admin-console-portal-bff-secret='<independent-long-random-portal-bff-secret>' `
-  --from-literal=keystore-password='<long-random-pkcs12-password>'
+  --from-literal=keystore-password='<long-random-pkcs12-password>' `
+  --from-literal=scim-quarantine-encryption-key='<independent-32-byte-standard-base64-value>'
 ```
 
 The command is suitable for an evaluation namespace. For production, have the
@@ -173,6 +174,21 @@ kubectl --namespace edk create secret generic edk-issuer-pipeline-secrets `
 kubectl --namespace edk create secret generic edk-federation-session `
   --from-literal=federation-session-encryption-key='<independent-32-byte-standard-base64-value>'
 ```
+
+The SCIM quarantine key protects failed directory writes. When a SCIM push from
+a directory such as Entra ID or Okta cannot be applied, the platform keeps the
+write, encrypted, so an administrator can retry or discard it. That payload is
+always encrypted under key id `scim.quarantine.v1`
+(`app.security.encryption.keys.scim.quarantine.v1`, or per tenant
+`tenants.<tenantId>.security.encryption.keys.scim.quarantine.v1`). It is never
+encrypted under the federation session key or any active key, and there is no
+fallback to another key. The key is optional at start-up; quarantine refuses
+until it is set. Without it, SCIM provisioning still runs, but a failed write is
+not kept and the platform reports `SCIM_ENCRYPTION_KEY_MISSING`.
+`scripts/upgrade-helm.sh` generates `scim-quarantine-encryption-key` in the
+runtime Secret when it is missing, never rotates an existing value, and sets
+`scimQuarantineEncryption.existingSecret` to that Secret. Do not reuse the
+federation session value.
 
 Then configure all Secret references:
 
@@ -198,6 +214,8 @@ issuerPipeline:
   blindIndexKey: blind-index-key
 federationSessionEncryption:
   existingSecret: edk-federation-session
+scimQuarantineEncryption:
+  existingSecret: edk-runtime-secrets
 portalBff:
   existingSecret: edk-runtime-secrets
   clientSecretKey: admin-console-portal-bff-secret

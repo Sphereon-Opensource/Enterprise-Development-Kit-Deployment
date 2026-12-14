@@ -36,8 +36,25 @@ managed_vical_authoring_permissions := {
     "trust.vical.host",
 }
 
+# A switched platform operator may inspect the selected tenant's VICALs.
+# The service projects only the verified delegation onto a read.
 allow if {
-    input.principal.type in {"USER", "WORKLOAD"}
+    input.principal.type in {"USER", "user"}
+    is_string(input.principal.id)
+    not input.principal.id in {"", "<anonymous>", "anonymous"}
+    input.action.name == "trust.vical.read"
+    input.resource.type == "ManagedVical"
+    valid_trust_scope
+    not input.context.tenantId in {"default", "platform", "anonymous", "<anonymous>"}
+    input.principal.attributes.tenant_id == input.context.tenantId
+    "platform-admin" in input.principal.attributes.roles
+    "platform-admin" in input.context.roles
+    input.context.act.tenant_id == "platform"
+    input.context.act.actor_type == "platform-tenant"
+}
+
+allow if {
+    input.principal.type in {"USER", "user", "WORKLOAD"}
     input.action.name in managed_vical_authoring_permissions
     role := input.principal.attributes.roles[_]
     role in {"tenant-admin", "vical-admin"}
