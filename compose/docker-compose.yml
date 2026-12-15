@@ -304,6 +304,8 @@ services:
       - tenant-db-net
     environment:
       <<: [*edk-common-env, *edk-tenant-db-env]
+      # Optional trusted tenant-to-AS map. Omit to use each tenant's hosted default.
+      TEMPORAL_WORKER_AUTHORIZATION_SERVER_TENANTS: ${TEMPORAL_WORKER_AUTHORIZATION_SERVER_TENANTS:-}
       EDK_INTERNAL_CLIENT_SECRET: ${EDK_INTERNAL_CLIENT_SECRET_TENANT_AS:?Run scripts/generate-compose-secrets.mjs}
       # The issuer and verifier call the invitation commands this service owns over gRPC.
       GRPC_ENABLED: "true"
