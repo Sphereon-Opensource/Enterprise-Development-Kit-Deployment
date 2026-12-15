@@ -370,8 +370,11 @@ name, or an empty list for services that are not tenant-routed.
 - /api/assets/v1
 - /api/blob-store/v1
 - /api/users/v1
+- /api/access/v1
 - /api/v1/schemas
 - /api/claimmapping/v1
+- /.well-known/oauth-protected-resource
+- /.well-known/authzen-configuration
 {{- else if eq $name "tenant-as" -}}
 - /as
 - /authorize

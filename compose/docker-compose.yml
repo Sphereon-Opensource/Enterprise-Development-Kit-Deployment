@@ -195,11 +195,16 @@ services:
     environment:
       <<: [*edk-common-env, *edk-tenant-db-env, *edk-platform-sts-secrets]
       EDK_PLATFORM_DB_HOST: platform-postgres
+      EDK_REQUIRE_TENANT_SWITCH_REASON: ${EDK_REQUIRE_TENANT_SWITCH_REASON:-true}
       SECRET_AUTHORITY_CENTRAL_PERMIT_SIGNING_KEY: ${SECRET_AUTHORITY_CENTRAL_PERMIT_SIGNING_KEY:?Run scripts/generate-secret-authority-keys, then scripts/generate-compose-secrets.mjs}
       SECRET_AUTHORITY_CENTRAL_ASSERTION_VERIFICATION_KEYS: ${SECRET_AUTHORITY_CENTRAL_ASSERTION_VERIFICATION_KEYS:?Run scripts/generate-secret-authority-keys, then scripts/generate-compose-secrets.mjs}
       EDK_PLATFORM_DB_NAME: ${EDK_PLATFORM_DB_NAME:-platform}
       EDK_PLATFORM_DB_USERNAME: ${EDK_PLATFORM_DB_USERNAME:-edk_platform}
       EDK_PLATFORM_DB_PASSWORD: ${EDK_PLATFORM_DB_PASSWORD:?Run scripts/generate-compose-secrets.mjs}
+      # SCIM quarantine key (key id scim.quarantine.v1). Separate from every other key.
+      # Optional at start-up; quarantine refuses failed writes until it is set.
+      # scripts/generate-compose-secrets.mjs fills it in .env.
+      SCIM_QUARANTINE_ENCRYPTION_KEY: ${EDK_SCIM_QUARANTINE_ENCRYPTION_KEY:-}
       DATABASE_APP_DEFAULT_DIALECT: postgresql
       DATABASE_APP_DEFAULT_ISOLATION: shared
       DATABASE_APP_DEFAULT_HOST: platform-postgres
@@ -305,6 +310,7 @@ services:
       GRPC_PORT: "9090"
       EDK_INTERNAL_CLIENT_SECRET_ISSUER: ${EDK_INTERNAL_CLIENT_SECRET_ISSUER:?Run scripts/generate-compose-secrets.mjs}
       FEDERATION_SESSION_ENCRYPTION_KEY: ${EDK_FEDERATION_SESSION_ENCRYPTION_KEY:?Run scripts/generate-compose-secrets.mjs}
+      SCIM_QUARANTINE_ENCRYPTION_KEY: ${EDK_SCIM_QUARANTINE_ENCRYPTION_KEY:-}
       PORT: "18083"
       REST_PORT: "18083"
       # Authenticated issuer/verifier workloads call the Trust Domain API on

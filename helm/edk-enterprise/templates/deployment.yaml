@@ -409,6 +409,15 @@ spec:
                   name: {{ $.Values.federationSessionEncryption.existingSecret }}
                   key: {{ $.Values.federationSessionEncryption.key }}
             {{- end }}
+            {{- if and (or (eq $name "platform") (eq $name "tenant-as")) $.Values.scimQuarantineEncryption.existingSecret }}
+            - name: SCIM_QUARANTINE_ENCRYPTION_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $.Values.scimQuarantineEncryption.existingSecret }}
+                  key: {{ $.Values.scimQuarantineEncryption.key }}
+                  # Optional at start-up; quarantine refuses until it is set.
+                  optional: true
+            {{- end }}
             {{- /* Public URLs the satellites self-fetch JWKS from and the platform/tenant
                    AS stamp as token issuers. The platform host and tenant-AS host derive
                    from the installation base domain. */}}

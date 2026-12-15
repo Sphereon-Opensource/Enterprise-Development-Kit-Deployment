@@ -94,6 +94,11 @@ base64url_secret() {
   openssl rand -base64 "$byte_count" | tr -d '\n=' | tr '/+' '_-'
 }
 
+# Tenant encryption keys are 32 random bytes in standard base64.
+standard_base64_key() {
+  openssl rand -base64 32 | tr -d '\n'
+}
+
 secret_exists() {
   kubectl -n "$NAMESPACE" get secret "$1" >/dev/null 2>&1
 }
@@ -242,6 +247,7 @@ SECRET_VALUE_ARGS=(
   --set-string "keystore.existingSecret=$RUNTIME_SECRET_NAME"
   --set-string "portalBff.existingSecret=$RUNTIME_SECRET_NAME"
   --set-string "issuerPipeline.existingSecret=$PIPELINE_SECRET_NAME"
+  --set-string "scimQuarantineEncryption.existingSecret=$RUNTIME_SECRET_NAME"
 )
 
 append_unique_file() {
@@ -367,6 +373,10 @@ OPTIONAL_CLIENT_SECRET_KEYS=(
   wallet-unit-service-client-secret
   wallet-interaction-service-client-secret
 )
+# SCIM quarantine key (key id scim.quarantine.v1), its own key and never another one.
+# It is created with a new Secret and added to an existing one when absent, so an
+# upgrade needs no manual step. An existing value is never rotated.
+SCIM_QUARANTINE_KEY=scim-quarantine-encryption-key
 if ! secret_exists "$RUNTIME_SECRET_NAME"; then
   printf 'Creating new runtime Secret/%s.\n' "$RUNTIME_SECRET_NAME"
   KEYSTORE_PASSWORD="$(base64url_secret 48)"
@@ -377,6 +387,9 @@ if ! secret_exists "$RUNTIME_SECRET_NAME"; then
     json_fields+=",\"${client_secret_key}\":\"${client_secret_value}\""
     unset client_secret_value
   done
+  scim_quarantine_value="$(standard_base64_key)"
+  json_fields+=",\"${SCIM_QUARANTINE_KEY}\":\"${scim_quarantine_value}\""
+  unset scim_quarantine_value
   apply_secret_fields "$RUNTIME_SECRET_NAME" "$json_fields"
   unset KEYSTORE_PASSWORD PORTAL_BFF_SECRET json_fields
 else
@@ -399,6 +412,12 @@ else
       unset optional_value
     fi
   done
+  if ! secret_has_key "$RUNTIME_SECRET_NAME" "$SCIM_QUARANTINE_KEY"; then
+    printf 'Adding the missing SCIM quarantine key without changing existing runtime credentials.\n'
+    scim_quarantine_value="$(standard_base64_key)"
+    apply_secret_fields "$RUNTIME_SECRET_NAME" "\"${SCIM_QUARANTINE_KEY}\":\"${scim_quarantine_value}\""
+    unset scim_quarantine_value
+  fi
 fi
 
 for required_key in keystore-password admin-console-portal-bff-secret "${CLIENT_SECRET_KEYS[@]}"; do

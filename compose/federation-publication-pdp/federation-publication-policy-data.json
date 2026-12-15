@@ -764,6 +764,9 @@
       ]
     },
     "service_rules": {
+      "authorization-server.workload-key-custody.get": [
+        "blob-service"
+      ],
       "oidfed.key.get-authority": [
         "kms-service"
       ],

@@ -50,9 +50,11 @@ Your application calls the tenant APIs as a **service client**: an OAuth2 client
 own authorization server that uses the client credentials grant. No user is involved. You create
 it once, either here or in the admin console under **Authorization server > Clients**.
 
-Sign in as the tenant owner, then run the folder:
+Sign in as the tenant owner, then run the folder. The platform operator folder remembers the
+tenant ID. If you start here directly, add `tenantId` to your Postman environment and set it to
+the UUID shown for your tenant in the admin console.
 
-1. *List authorization servers* finds the tenant's default authorization server and the tenant id.
+1. *List authorization servers* finds the tenant's active hosted authorization server for general sign-in.
 2. *List service clients* shows the existing clients.
 3. *Create the service client* registers `serviceClientId` with the audiences of all tenant
    services. The server never returns a secret, so you choose it: when `serviceClientSecret` is
