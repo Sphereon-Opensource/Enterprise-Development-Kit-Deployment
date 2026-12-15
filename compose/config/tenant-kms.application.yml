@@ -30,7 +30,7 @@ server:
     client-secret: ${env:EDK_INTERNAL_CLIENT_SECRET}
     tenant-bound-client-id: true
     audience: enterprise-platform
-    allowed-audiences: enterprise-tenant-kms
+    allowed-audiences: enterprise-tenant-kms,enterprise-tenant-did
 sphereon:
   telemetry:
     enabled: true
@@ -94,6 +94,18 @@ transport:
     # available before tenant/principal configuration has loaded.
     configScope: APP
     modules:
+      # Validate pending DID signing selections against the tenant assertion registry.
+      "[did-manager]":
+        serviceTokenAudience: enterprise-tenant-did
+        preferServiceTokenOverSessionBearer: true
+        services:
+          "[verification-methods]":
+            commands:
+              "[did-manager.verification-methods.resolve-assertion-key]":
+                target: SERVER
+                transport: HTTP
+                endpoint: http://enterprise-did:8080
+                timeoutMs: 10000
       platform:
         target: SERVER
         transport: GRPC
