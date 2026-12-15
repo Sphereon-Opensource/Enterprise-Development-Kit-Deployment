@@ -47,6 +47,7 @@ roles:
     receiverAudience: enterprise-tenant-kms
     defaultStsAudience: platform
     extraStsAudiences:
+      - did
       - tenant-kms
     grpcReceiver: true
     peersIn:
@@ -65,6 +66,7 @@ roles:
       - admin-console-tenant
       - business-wallet-runtime
     peersOut:
+      - did
       - tenant-as
       - platform
   tenant-as:
@@ -172,6 +174,7 @@ roles:
       - tenant-kms
     grpcReceiver: false
     peersIn:
+      - tenant-kms
       - platform
       - issuer
       - verifier
