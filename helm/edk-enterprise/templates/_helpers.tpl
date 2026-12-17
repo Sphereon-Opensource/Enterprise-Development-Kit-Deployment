@@ -481,6 +481,7 @@ Unclassified paths (e.g. /api/kms/v1, /api/commands, /internal/*, /introspect) a
 - /.well-known/did.json
 - /.well-known/did-configuration.json
 - /setup
+- /setup-license
 - /onboarding
 - /health
 - /ready

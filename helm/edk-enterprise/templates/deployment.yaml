@@ -9,8 +9,16 @@
 {{- if and (hasKey $availability "verifiedHaRoles") (ne $availability.verifiedHaRoles nil) }}
 {{- $verifiedHaRoles = $availability.verifiedHaRoles }}
 {{- end }}
+{{- $globalHpa := default dict .Values.hpa }}
 {{- range $name, $svc := .Values.services }}
 {{- if $svc.enabled }}
+{{- $svcHpa := default dict $svc.hpa }}
+{{- $explicitSvcHpa := and (hasKey $svcHpa "enabled") (ne $svcHpa.enabled nil) }}
+{{- $hpaEnabled := $globalHpa.enabled | default false }}
+{{- if $explicitSvcHpa }}
+{{- $hpaEnabled = $svcHpa.enabled }}
+{{- end }}
+{{- $hpaActive := and $hpaEnabled (has $name $verifiedHaRoles) }}
 {{- $grpcReceiver := eq (include "edk-enterprise.serviceIdentity.grpcReceiver" (dict "root" $ "role" $name)) "true" }}
 {{- /* admin-console is a Next.js standalone web app, not an EDK Java service:
        it carries no DB/JWT/gRPC/license-gate wiring and is probed on its own
@@ -38,7 +46,9 @@ metadata:
     {{- include "edk-enterprise.labels" $ | nindent 4 }}
     app.kubernetes.io/component: {{ $name }}
 spec:
+  {{- if not $hpaActive }}
   replicas: {{ $svc.replicas }}
+  {{- end }}
   {{- if not $isFrontend }}
   {{- if and (has $name $verifiedHaRoles) (ne $name "platform") }}
   {{- /* HA-verified non-migrator services (such as verifier) support

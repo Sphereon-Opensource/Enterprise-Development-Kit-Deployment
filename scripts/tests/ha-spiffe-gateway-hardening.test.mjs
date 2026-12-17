@@ -211,11 +211,19 @@ test('D7 (edk-enterprise): PDB and HPA are disabled by default and strictly gate
   assert.equal(hpas.length, 1)
   assert.match(pdbs[0], /app\.kubernetes\.io\/component:\s*verifier/)
   assert.match(hpas[0], /app\.kubernetes\.io\/component:\s*verifier/)
+
+  const deployments = extractDocuments(clearedOptIn.stdout, 'Deployment')
+  const verifierDeployment = deployments.find(d => /app\.kubernetes\.io\/component:\s*verifier/.test(d))
+  const platformDeployment = deployments.find(d => /app\.kubernetes\.io\/component:\s*platform/.test(d))
+  assert.ok(verifierDeployment, 'expected verifier Deployment to be rendered')
+  assert.ok(platformDeployment, 'expected platform Deployment to be rendered')
+  assert.doesNotMatch(verifierDeployment, /^\s*replicas:/m, 'verifier Deployment must omit spec.replicas when HPA is enabled')
+  assert.match(platformDeployment, /^\s*replicas:\s*1\s*$/m, 'non-HPA Deployment must keep spec.replicas')
 })
 
 test('C3 (edk-enterprise HTTPRoutes): distributed and monolith modes have zero catch-all / routes and block unclassified paths', () => {
   const blockedPaths = ['/api/kms/v1', '/api/commands', '/internal/secret', '/introspect']
-  const requiredPaths = ['/1.0/identifiers', '/.well-known/did.json', '/.well-known/openid-configuration', '/oid4vci', '/oid4vp']
+  const requiredPaths = ['/1.0/identifiers', '/.well-known/did.json', '/.well-known/openid-configuration', '/oid4vci', '/oid4vp', '/setup-license']
 
   for (const mode of ['distributed', 'monolith']) {
     const args = mode === 'monolith'
@@ -279,5 +287,12 @@ test('C3 (Traefik dynamic configs): no host-only platform catch-all and zero for
     assert.ok(prefixes.includes('/1.0/identifiers'), `${rel}: must preserve /1.0/identifiers`)
     assert.ok(prefixes.includes('/.well-known/did.json'), `${rel}: must preserve /.well-known/did.json`)
     assert.ok(prefixes.includes('/.well-known/openid-configuration'), `${rel}: must preserve /.well-known/openid-configuration`)
+
+    const tenantAsMatch = text.match(/^    tenant-as:\n([\s\S]*?)(?=^    [a-zA-Z0-9_-]+:|^  [a-zA-Z0-9_-]+:|$(?![\s\S]))/m)
+    assert.ok(tenantAsMatch, `${rel}: missing tenant-as router`)
+    const tenantAsPrefixes = [...tenantAsMatch[1].matchAll(/PathPrefix\(`([^`]+)`\)/g)].map(m => m[1])
+    for (const required of ['/authorize', '/token', '/login', '/userinfo', '/oauth2', '/account-action']) {
+      assert.ok(tenantAsPrefixes.includes(required), `${rel}: tenant-as router must allowlist ${required}`)
+    }
   }
 })

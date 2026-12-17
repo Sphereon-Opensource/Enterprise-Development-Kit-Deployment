@@ -505,7 +505,9 @@ __LE_TLS_DOMAINS__
     tenant-as:
       rule: >-
         HostRegexp(`^[a-z0-9-]+\.__BASE_DOMAIN_REGEX__$`) &&
-        (PathPrefix(`/as`) || PathPrefix(`/par`) || PathPrefix(`/logout`) ||
+        (PathPrefix(`/as`) || PathPrefix(`/authorize`) || PathPrefix(`/par`) ||
+         PathPrefix(`/token`) || PathPrefix(`/userinfo`) || PathPrefix(`/oauth2`) ||
+         PathPrefix(`/login`) || PathPrefix(`/logout`) || PathPrefix(`/account-action`) ||
          PathPrefix(`/.well-known/oauth-authorization-server`) ||
          PathPrefix(`/.well-known/openid-configuration`) ||
          PathPrefix(`/.well-known/jwks.json`))
