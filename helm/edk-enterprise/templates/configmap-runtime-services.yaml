@@ -694,6 +694,10 @@ data:
             type: KvStoreConfig
             backendId: database
             scopeBinding: TENANT
+          response_code:
+            type: KvStoreConfig
+            backendId: database
+            scopeBinding: TENANT
 ---
 {{- end }}
 {{- if and (eq (include "edk-enterprise.topologyMode" .) "distributed") (index .Values.services "wallet-unit").enabled }}

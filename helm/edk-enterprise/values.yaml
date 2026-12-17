@@ -954,7 +954,9 @@ services:
 
   did:
     enabled: true
-    image: enterprise-did
+    image: service-data
+    entrypoint: ["/app/did"]
+    configLocation: /app/config/did
     replicas: 1
     restPort: 8080
     publicIngress:
@@ -990,6 +992,8 @@ services:
   blob:
     enabled: true
     image: service-data
+    entrypoint: ["/app/blob"]
+    configLocation: /app/config/blob
     replicas: 1
     restPort: 8080
     publicIngress:
@@ -1159,7 +1163,9 @@ services:
 
   issuer:
     enabled: true
-    image: enterprise-issuer
+    image: edk-credentials
+    entrypoint: ["/app/issuer"]
+    configLocation: /app/config/issuer
     replicas: 1
     restPort: 8080
     publicIngress:
@@ -1204,7 +1210,9 @@ services:
 
   verifier:
     enabled: true
-    image: enterprise-verifier
+    image: edk-credentials
+    entrypoint: ["/app/verifier"]
+    configLocation: /app/config/verifier
     replicas: 1
     restPort: 8080
     publicIngress:

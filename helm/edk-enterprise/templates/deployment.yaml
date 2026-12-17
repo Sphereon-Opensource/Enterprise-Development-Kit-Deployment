@@ -277,8 +277,18 @@ spec:
               value: {{ trim (toString $spiffe.trustDomain) | quote }}
             - name: SPIFFE_WORKLOAD_ROLE
               value: {{ include "edk-enterprise.serviceIdentity.spiffeRole" (dict "root" $ "role" $name) | quote }}
+            - name: SPIFFE_SVID_CERT_PATH
+              value: {{ default "/run/spire/svids/svid.pem" $spiffe.svidCertPath | quote }}
+            - name: SPIFFE_SVID_KEY_PATH
+              value: {{ default "/run/spire/svids/svid_key.pem" $spiffe.svidKeyPath | quote }}
+            - name: SPIFFE_TRUST_BUNDLE_PATH
+              value: {{ default "/run/spire/svids/svid_bundle.pem" $spiffe.trustBundlePath | quote }}
             - name: VDX_SPIFFE_SKIP_STATIC_FIRST_PARTY_SECRETS
               value: {{ $skipStaticFirstPartySecrets | quote }}
+            {{- end }}
+            {{- if and (eq $name "verifier") (or (gt (int (default 1 $svc.replicas)) 1) $hpaActive) }}
+            - name: VERIFIER_HA_MODE
+              value: "true"
             {{- end }}
             {{- with $.Values.grpc.tls }}
             {{- if .cert }}
@@ -1033,7 +1043,7 @@ spec:
           {{- $probePath = "/federation-console/health" }}
           {{- end }}
           {{- $readinessPath := $probePath }}
-          {{- if or (eq $name "platform") (eq $name "tenant-kms") }}
+          {{- if or (eq $name "platform") (eq $name "tenant-kms") (eq $name "verifier") }}
           {{- $readinessPath = "/ready" }}
           {{- end }}
           {{- if and $.Values.grpc.enabled $grpcReceiver }}
@@ -1065,8 +1075,8 @@ spec:
               port: rest
             initialDelaySeconds: 20
             periodSeconds: 20
-          # Serving-ready for platform and tenant-KMS. Identity-plane callers use
-          # *-identity Services whose documented probe is /health/identity.
+          # Serving-ready for platform, tenant-KMS, and verifier. Identity-plane
+          # callers use *-identity Services whose documented probe is /health/identity.
           readinessProbe:
             httpGet:
               path: {{ $readinessPath }}
