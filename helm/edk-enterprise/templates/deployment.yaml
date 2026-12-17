@@ -241,6 +241,10 @@ spec:
             - name: GRPC_AUTH_MODE
               value: {{ if $spiffeActive }}"spiffe"{{ else }}{{ $.Values.grpc.authMode | quote }}{{ end }}
             {{- if $spiffeActive }}
+            {{- $skipStaticFirstPartySecrets := true }}
+            {{- if hasKey $spiffe "skipStaticFirstPartySecrets" }}
+            {{- $skipStaticFirstPartySecrets = $spiffe.skipStaticFirstPartySecrets }}
+            {{- end }}
             - name: SPIFFE_ENDPOINT_SOCKET
               value: {{ include "edk-enterprise.spiffeEndpointSocket" $ | quote }}
             - name: SPIFFE_TRUST_DOMAIN
@@ -248,7 +252,7 @@ spec:
             - name: SPIFFE_WORKLOAD_ROLE
               value: {{ include "edk-enterprise.serviceIdentity.spiffeRole" (dict "root" $ "role" $name) | quote }}
             - name: VDX_SPIFFE_SKIP_STATIC_FIRST_PARTY_SECRETS
-              value: {{ $spiffe.skipStaticFirstPartySecrets | default true | quote }}
+              value: {{ $skipStaticFirstPartySecrets | quote }}
             {{- end }}
             {{- with $.Values.grpc.tls }}
             {{- if .cert }}

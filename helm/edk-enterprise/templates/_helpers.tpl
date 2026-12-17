@@ -575,6 +575,9 @@ may use `latest`, but only with an Always pull policy.
 {{- else if not (has $mode (list "service-jwt" "mtls" "mesh-mtls" "spiffe")) -}}
 {{- fail (printf "grpc.authMode must be one of service-jwt, mtls, mesh-mtls, spiffe (or none with grpc.allowInsecureNone=true); got %q." .Values.grpc.authMode) -}}
 {{- end -}}
+{{- if and $spiffeEnabled (ne $mode "spiffe") -}}
+{{- fail (printf "spiffe.enabled=true requires grpc.authMode=spiffe; got %q." .Values.grpc.authMode) -}}
+{{- end -}}
 {{- if eq $mode "mtls" -}}
 {{- $tls := default dict .Values.grpc.tls -}}
 {{- $cert := trim (toString (default "" $tls.cert)) -}}
