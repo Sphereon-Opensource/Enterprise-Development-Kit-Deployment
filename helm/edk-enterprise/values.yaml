@@ -355,7 +355,7 @@ grpc:
     key: ""
     clientCa: ""
 
-# SPIFFE / SPIRE workload identity configuration. When grpc.authMode=spiffe or
+# SPIFFE / SPIRE workload identity configuration. When grpc.authMode=spiffe and
 # spiffe.enabled=true, backend workloads mount the SPIRE Workload API socket
 # and authenticate east-west gRPC via X.509-SVID mTLS.
 spiffe:
@@ -369,8 +369,23 @@ spiffe:
 # Horizontal scaling / HA guardrails. Unverified roles default to 1 replica and
 # fail closed if scaled above 1 unless explicitly cleared in verifiedHaRoles.
 availability:
-  verifiedHaRoles:
-    - verifier
+  verifiedHaRoles: []
+
+# Opt-in PodDisruptionBudget defaults for HA-verified distributed services.
+# Disabled by default and strictly gated on availability.verifiedHaRoles.
+pdb:
+  enabled: false
+  minAvailable: 1
+  # maxUnavailable: null
+
+# Opt-in HorizontalPodAutoscaler defaults for HA-verified distributed services.
+# Disabled by default and strictly gated on availability.verifiedHaRoles.
+hpa:
+  enabled: false
+  minReplicas: 2
+  maxReplicas: 4
+  targetCPUUtilizationPercentage: 75
+  # targetMemoryUtilizationPercentage: null
 
 logging:
   # Minimum level for application logs in every service: TRACE, DEBUG, INFO, WARN,

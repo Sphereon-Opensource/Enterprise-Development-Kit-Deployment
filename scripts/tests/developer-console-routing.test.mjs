@@ -116,7 +116,7 @@ for (const behindEdge of [false, true]) {
       assert.equal(selected, name, path)
       assert.match(block, /service: svc-admin-console-tenant/)
       assert.equal(forwardedPath(source, block, path), forwarded)
-      assert.equal(routed(source, {host: 'platform.fed.example.com', path})[0], 'platform', path)
+      assert.equal(routed(source, {host: 'platform.fed.example.com', path})[0], 'platform-unclassified-deny', path)
     }
     for (const path of ['/testing-console/admin/id', '/testing-console/issuer/id/extra',
       '/catalog-console/admin/id', '/catalog-console/catalogs/slug/extra', '/catalog-console/api/platform/admin/v1',

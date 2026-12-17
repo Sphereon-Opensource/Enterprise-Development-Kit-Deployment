@@ -40,14 +40,87 @@ http:
       priority: 1200
       tls: {}
 
-    # No path constraint: the platform plane owns this host entirely (setup,
-    # admin, operator login AS, onboarding + admin UI). Higher priority than the
-    # tenant wildcard so platform.saas.localtest.me never falls through to it.
+    # Explicit allowlist for the operator/platform host. Unclassified paths
+    # (such as /api/kms/v1, /api/commands, /internal/*, /introspect) are never
+    # forwarded. Higher priority than the tenant wildcard so platform.* never
+    # falls through to tenant routers.
     platform:
-      rule: "Host(`platform.saas.localtest.me`)"
+      rule: >-
+        Host(`platform.saas.localtest.me`) &&
+        (PathPrefix(`/api/platform/`) ||
+         PathPrefix(`/api/tenants/`) ||
+         PathPrefix(`/api/trust-domain/v1`) ||
+         PathPrefix(`/api/vical/v1`) ||
+         PathPrefix(`/public/trust-domain/v1`) ||
+         PathPrefix(`/public/vical/v1`) ||
+         PathPrefix(`/api/audit/v1`) ||
+         PathPrefix(`/api/connector/v1`) ||
+         PathPrefix(`/api/forms/v1`) ||
+         PathPrefix(`/api/modeling/v1`) ||
+         PathPrefix(`/api/organization/v1`) ||
+         PathPrefix(`/api/services/v1`) ||
+         PathPrefix(`/api/semantic/vocabulary/v1`) ||
+         PathPrefix(`/api/semanticmapping/v1`) ||
+         PathPrefix(`/api/v1/config`) ||
+         PathPrefix(`/api/v1/schemas`) ||
+         PathPrefix(`/api/claimmapping/v1`) ||
+         PathPrefix(`/api/users/v1`) ||
+         PathPrefix(`/api/blob-store/v1`) ||
+         PathPrefix(`/api/wallet-entitlement/v1`) ||
+         PathPrefix(`/api/wallet-onboarding/v1`) ||
+         PathPrefix(`/api/identity/v1`) ||
+         PathPrefix(`/api/identity-auth/v1/admin`) ||
+         PathPrefix(`/api/oauth2/v1`) ||
+         PathPrefix(`/api/account-actions`) ||
+         PathPrefix(`/api/accounts/v1`) ||
+         PathPrefix(`/api/invitation/v1`) ||
+         PathPrefix(`/api/developer-console/v1`) ||
+         PathPrefix(`/api/federation/v1`) ||
+         PathPrefix(`/api/oidfed/v1`) ||
+         PathPrefix(`/as`) ||
+         PathPrefix(`/authorize`) ||
+         PathPrefix(`/par`) ||
+         PathPrefix(`/token`) ||
+         PathPrefix(`/userinfo`) ||
+         PathPrefix(`/oauth2`) ||
+         PathPrefix(`/login`) ||
+         PathPrefix(`/logout`) ||
+         PathPrefix(`/account-action`) ||
+         PathPrefix(`/idv/`) ||
+         PathPrefix(`/.well-known/oauth-authorization-server`) ||
+         PathPrefix(`/.well-known/openid-configuration`) ||
+         PathPrefix(`/.well-known/jwks.json`) ||
+         PathPrefix(`/.well-known/openid-federation`) ||
+         PathPrefix(`/federation_fetch`) ||
+         PathPrefix(`/federation_list`) ||
+         PathPrefix(`/federation_resolve`) ||
+         PathPrefix(`/federation_trust_mark_status`) ||
+         PathPrefix(`/federation_trust_mark_list`) ||
+         PathPrefix(`/federation_trust_mark`) ||
+         PathPrefix(`/federation_historical_keys`) ||
+         PathPrefix(`/federation_registration`) ||
+         PathPrefix(`/federation_enrollment`) ||
+         PathPrefix(`/oidfed/entities/`) ||
+         PathPrefix(`/1.0/identifiers`) ||
+         PathPrefix(`/.well-known/did.json`) ||
+         PathPrefix(`/.well-known/did-configuration.json`) ||
+         PathPrefix(`/setup`) ||
+         PathPrefix(`/onboarding`) ||
+         PathPrefix(`/health`) ||
+         PathPrefix(`/ready`))
       entryPoints: ["websecure"]
       service: svc-platform
       priority: 1000
+      tls: {}
+
+    # Deny unclassified paths on the operator host before tenant wildcard
+    # routers can match them, without forwarding to any backend service.
+    platform-unclassified-deny:
+      rule: "Host(`platform.saas.localtest.me`)"
+      entryPoints: ["websecure"]
+      middlewares: ["deny-internal"]
+      service: noop@internal
+      priority: 900
       tls: {}
 
     # --- Platform admin console (operator-authenticated) --------------------
@@ -459,6 +532,11 @@ http:
       tls: {}
 
   middlewares:
+    # Rejects every client: no source address matches the broadcast /32.
+    deny-internal:
+      ipAllowList:
+        sourceRange: ["255.255.255.255/32"]
+
     instance-testing-console-add-admin-prefix:
       addPrefix:
         prefix: /admin-console

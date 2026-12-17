@@ -676,14 +676,22 @@ spec:
       backendRefs:
         - name: {{ include "edk-enterprise.serviceName" (dict "root" . "name" "admin-console") }}
           port: {{ (index .Values.services "admin-console").restPort }}
+    {{- $platformPaths := include "edk-enterprise.gateway.platformPaths" . | fromYamlArray }}
+    {{- $platformChunkSize := 8 }}
+    {{- $platformTotal := len $platformPaths }}
+    {{- range $idx := untilStep 0 $platformTotal $platformChunkSize }}
+    {{- $end := min (add $idx $platformChunkSize) $platformTotal }}
     - timeouts:
-        request: {{ .Values.gateway.requestTimeout | quote }}
-        backendRequest: {{ .Values.gateway.backendRequestTimeout | quote }}
+        request: {{ $.Values.gateway.requestTimeout | quote }}
+        backendRequest: {{ $.Values.gateway.backendRequestTimeout | quote }}
       matches:
-        - path: { type: PathPrefix, value: / }
+        {{- range $path := slice $platformPaths $idx $end }}
+        - path: { type: PathPrefix, value: {{ $path | quote }} }
+        {{- end }}
       backendRefs:
         - name: {{ $name }}
-          port: {{ .Values.monolith.restPort }}
+          port: {{ $.Values.monolith.restPort }}
+    {{- end }}
 ---
 apiVersion: gateway.networking.k8s.io/v1
 kind: HTTPRoute
@@ -885,13 +893,36 @@ spec:
         - name: {{ include "edk-enterprise.serviceName" (dict "root" $ "name" "admin-console-tenant") }}
           port: {{ (index $.Values.services "admin-console-tenant").restPort }}
     {{- end }}
+---
+# Explicit allowlisted tenant protocol and API paths served by the monolith.
+# Replaces the former catch-all / route so unclassified paths (such as
+# /api/kms/v1, /api/commands, /internal/*, /introspect) are never forwarded.
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: {{ $name }}-tenant-api
+  labels:
+    {{- include "edk-enterprise.labels" . | nindent 4 }}
+    app.kubernetes.io/component: monolith
+spec:
+  parentRefs: [{ name: {{ $gatewayName | quote }}, sectionName: https }]
+  hostnames: [{{ $wildcard | quote }}]
+  rules:
+    {{- $tenantPaths := include "edk-enterprise.gateway.monolithTenantPaths" . | fromYamlArray }}
+    {{- $tenantChunkSize := 8 }}
+    {{- $tenantTotal := len $tenantPaths }}
+    {{- range $idx := untilStep 0 $tenantTotal $tenantChunkSize }}
+    {{- $end := min (add $idx $tenantChunkSize) $tenantTotal }}
     - timeouts:
-        request: {{ .Values.gateway.requestTimeout | quote }}
-        backendRequest: {{ .Values.gateway.backendRequestTimeout | quote }}
+        request: {{ $.Values.gateway.requestTimeout | quote }}
+        backendRequest: {{ $.Values.gateway.backendRequestTimeout | quote }}
       matches:
-        - path: { type: PathPrefix, value: / }
+        {{- range $path := slice $tenantPaths $idx $end }}
+        - path: { type: PathPrefix, value: {{ $path | quote }} }
+        {{- end }}
       backendRefs:
         - name: {{ $name }}
-          port: {{ .Values.monolith.restPort }}
+          port: {{ $.Values.monolith.restPort }}
+    {{- end }}
 {{- end }}
 {{- end }}

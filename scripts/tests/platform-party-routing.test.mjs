@@ -18,7 +18,8 @@ for (const filename of ['dynamic.federation.template.yml', 'dynamic.public-cert.
     assert.ok(Number(party.match(/priority: (\d+)/)[1]) > Number(platform.match(/priority: (\d+)/)[1]))
     assert.doesNotMatch(party, /middlewares:|replacePath|stripPrefix/)
     assert.match(platform, /service: svc-platform/)
-    assert.doesNotMatch(platform, /PathPrefix|PathRegexp/)
+    assert.match(platform, /PathPrefix\(`\/api\/platform\/`\)/)
+    assert.doesNotMatch(platform, /PathPrefix\(`\/`\)|PathPrefix\(`\/api\/kms\/v1`\)|PathPrefix\(`\/api\/commands`\)|PathPrefix\(`\/internal`\)|PathPrefix\(`\/introspect`\)/)
     const rule = party.match(/PathRegexp\(`([^`]+)`\)/)[1]
     const paths = new RegExp(rule)
     for (const path of ['/api/party/v1', '/api/party/v1/organizations']) assert.ok(paths.test(path))

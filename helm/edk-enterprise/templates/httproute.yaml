@@ -106,16 +106,24 @@ spec:
   hostnames:
     - {{ $operatorHost | quote }}
   rules:
+    {{- $platformPaths := include "edk-enterprise.gateway.platformPaths" $ | fromYamlArray }}
+    {{- $chunkSize := 8 }}
+    {{- $total := len $platformPaths }}
+    {{- range $idx := untilStep 0 $total $chunkSize }}
+    {{- $end := min (add $idx $chunkSize) $total }}
     - timeouts:
         request: {{ $.Values.gateway.requestTimeout | quote }}
         backendRequest: {{ $.Values.gateway.backendRequestTimeout | quote }}
       matches:
+        {{- range $path := slice $platformPaths $idx $end }}
         - path:
             type: PathPrefix
-            value: /
+            value: {{ $path | quote }}
+        {{- end }}
       backendRefs:
         - name: {{ include "edk-enterprise.serviceName" (dict "root" $ "name" $name) }}
           port: {{ $svc.restPort }}
+    {{- end }}
 ---
 {{- else if eq $name "admin-console" }}
 # Operator/admin console on the operator host. The explicit /admin-console PathPrefix is

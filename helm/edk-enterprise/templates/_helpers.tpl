@@ -403,6 +403,183 @@ name, or an empty list for services that are not tenant-routed.
 {{- end -}}
 {{- end -}}
 
+{{/*
+Explicit allowlisted path prefixes served by the platform plane on the operator host.
+Unclassified paths (e.g. /api/kms/v1, /api/commands, /internal/*, /introspect) are never routed.
+*/}}
+{{- define "edk-enterprise.gateway.platformPaths" -}}
+- /api/platform/
+- /api/tenants/
+- /api/trust-domain/v1
+- /api/vical/v1
+- /public/trust-domain/v1
+- /public/vical/v1
+- /api/audit/v1
+- /api/connector/v1
+- /api/forms/v1
+- /api/modeling/v1
+- /api/organization/v1
+- /api/services/v1
+- /api/semantic/vocabulary/v1
+- /api/semanticmapping/v1
+- /api/v1/config
+- /api/v1/schemas
+- /api/claimmapping/v1
+- /api/users/v1
+- /api/blob-store/v1
+- /api/wallet-entitlement/v1
+- /api/wallet-onboarding/v1
+- /api/identity/v1
+- /api/identity-auth/v1/admin
+- /api/oauth2/v1
+- /api/account-actions
+- /api/accounts/v1
+- /api/invitation/v1
+- /api/developer-console/v1
+- /api/federation/v1
+- /api/oidfed/v1
+{{- if or (eq (include "edk-enterprise.topologyMode" .) "monolith") .Values.integrations.workflow.enabled }}
+- /api/workflow/v1
+- /api/lifecycle/v1
+{{- end }}
+{{- if eq (include "edk-enterprise.topologyMode" .) "monolith" }}
+- /api/inbox/v1
+- /api/did/v1
+- /api/theme/v1
+- /api/assets/v1
+- /api/party/v1
+- /api/catalog/attestation/v1
+- /api/catalog/attribute/v1
+- /public/catalogs
+- /public/assets/
+{{- end }}
+- /as
+- /authorize
+- /par
+- /token
+- /userinfo
+- /oauth2
+- /login
+- /logout
+- /account-action
+- /idv/
+- /.well-known/oauth-authorization-server
+- /.well-known/openid-configuration
+- /.well-known/jwks.json
+- /.well-known/openid-federation
+- /federation_fetch
+- /federation_list
+- /federation_resolve
+- /federation_trust_mark_status
+- /federation_trust_mark_list
+- /federation_trust_mark
+- /federation_historical_keys
+- /federation_registration
+- /federation_enrollment
+- /oidfed/entities/
+- /1.0/identifiers
+- /.well-known/did.json
+- /.well-known/did-configuration.json
+- /setup
+- /onboarding
+- /health
+- /ready
+{{- end -}}
+
+{{/*
+Explicit allowlisted path prefixes served by the monolith on tenant hosts (*.<base>).
+Replaces the former catch-all / route so unclassified paths (e.g. /api/kms/v1, /api/commands,
+/internal/*, /introspect) are never forwarded to the monolith backend.
+*/}}
+{{- define "edk-enterprise.gateway.monolithTenantPaths" -}}
+- /oid4vci
+- /credential
+- /deferredCredential
+- /nonce
+- /notification
+- /public/statuslists
+- /public/schema
+- /.well-known/openid-credential-issuer
+- /public/catalogs
+- /api/oid4vci/v1
+- /api/credential-design/v1
+- /api/statuslist/v1
+- /api/catalog/attestation/v1
+- /api/catalog/attribute/v1
+- /api/invitation/v1
+- /oid4vp
+- /request_uri
+- /direct_post
+- /api/oid4vp/v1
+- /api/dcql/v1
+- /1.0/identifiers
+- /.well-known/did.json
+- /.well-known/did-configuration.json
+- /api/did/v1
+- /api/theme/v1
+- /api/assets/v1
+- /api/blob-store/v1
+- /api/users/v1
+- /api/v1/schemas
+- /api/claimmapping/v1
+- /public/assets/
+- /as
+- /authorize
+- /par
+- /token
+- /userinfo
+- /oauth2
+- /login
+- /logout
+- /account-action
+- /idv/
+- /api/account-actions
+- /api/accounts/v1
+- /api/identity/v1
+- /api/identity-auth/v1/admin
+- /api/party/v1
+- /api/oauth2/v1
+- /.well-known/oauth-authorization-server
+- /.well-known/openid-configuration
+- /.well-known/jwks.json
+- /api/wallet-entitlement/v1
+- /api/wallet-onboarding/v1
+- /api/platform/config/v1/tenants
+- /api/platform/bootstrap/v1/runtime-config/admin-console
+- /api/tenants/
+- /api/trust-domain/v1
+- /api/vical/v1
+- /public/trust-domain/v1
+- /public/vical/v1
+- /api/audit/v1
+- /api/connector/v1
+- /api/forms/v1
+- /api/modeling/v1
+- /api/organization/v1
+- /api/services/v1
+- /api/v1/config
+- /api/semantic/vocabulary/v1
+- /api/semanticmapping/v1
+- /api/workflow/v1
+- /api/lifecycle/v1
+- /portal
+- /portal-assets/
+- /api/portal/v1/
+- /.well-known/openid-federation
+- /federation_fetch
+- /federation_list
+- /federation_resolve
+- /federation_trust_mark_status
+- /federation_trust_mark_list
+- /federation_trust_mark
+- /federation_historical_keys
+- /federation_registration
+- /federation_enrollment
+- /oidfed/entities/
+- /health
+- /ready
+{{- end -}}
+
 {{- define "edk-enterprise.serviceAccountName" -}}
 {{- if .Values.serviceAccount.create -}}
 {{- default (include "edk-enterprise.fullname" .) .Values.serviceAccount.name -}}
@@ -481,7 +658,8 @@ false
 {{- define "edk-enterprise.spiffeActive" -}}
 {{- $mode := lower (trim (toString (default "" .Values.grpc.authMode))) -}}
 {{- $spiffe := default dict .Values.spiffe -}}
-{{- if or (eq $mode "spiffe") ($spiffe.enabled | default false) -}}
+{{- $spiffeExplicitlyDisabled := and (hasKey $spiffe "enabled") (ne $spiffe.enabled nil) (not $spiffe.enabled) -}}
+{{- if and (eq $mode "spiffe") (not $spiffeExplicitlyDisabled) -}}
 true
 {{- end -}}
 {{- end -}}
@@ -565,6 +743,7 @@ may use `latest`, but only with an Always pull policy.
 {{- $allowNone := .Values.grpc.allowInsecureNone | default false -}}
 {{- $spiffe := default dict .Values.spiffe -}}
 {{- $spiffeEnabled := $spiffe.enabled | default false -}}
+{{- $spiffeExplicitlyDisabled := and (hasKey $spiffe "enabled") (ne $spiffe.enabled nil) (not $spiffe.enabled) -}}
 {{- if eq $mode "none" -}}
 {{- if $spiffeEnabled -}}
 {{- fail "grpc.authMode=none cannot be combined with spiffe.enabled=true" -}}
@@ -577,6 +756,9 @@ may use `latest`, but only with an Always pull policy.
 {{- end -}}
 {{- if and $spiffeEnabled (ne $mode "spiffe") -}}
 {{- fail (printf "spiffe.enabled=true requires grpc.authMode=spiffe; got %q." .Values.grpc.authMode) -}}
+{{- end -}}
+{{- if and (eq $mode "spiffe") $spiffeExplicitlyDisabled -}}
+{{- fail "grpc.authMode=spiffe cannot be combined with spiffe.enabled=false; set spiffe.enabled=true" -}}
 {{- end -}}
 {{- if eq $mode "mtls" -}}
 {{- $tls := default dict .Values.grpc.tls -}}
@@ -631,7 +813,13 @@ may use `latest`, but only with an Always pull policy.
 {{/* Fail closed when an unverified role requests more than 1 replica without explicit HA clearance. */}}
 {{- define "edk-enterprise.validateReplicaGuardrails" -}}
 {{- $availability := default dict .Values.availability -}}
-{{- $verifiedHaRoles := $availability.verifiedHaRoles | default (list "verifier") -}}
+{{- $verifiedHaRoles := list -}}
+{{- if and (hasKey $availability "verifiedHaRoles") (ne $availability.verifiedHaRoles nil) -}}
+{{- if not (kindIs "slice" $availability.verifiedHaRoles) -}}
+{{- fail "availability.verifiedHaRoles must be a list" -}}
+{{- end -}}
+{{- $verifiedHaRoles = $availability.verifiedHaRoles -}}
+{{- end -}}
 {{- if eq (include "edk-enterprise.topologyMode" .) "distributed" -}}
 {{- range $name, $svc := .Values.services -}}
 {{- if $svc.enabled -}}

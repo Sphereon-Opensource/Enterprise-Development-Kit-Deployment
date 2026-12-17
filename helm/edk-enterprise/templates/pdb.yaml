@@ -1,0 +1,82 @@
+{{- if eq (include "edk-enterprise.topologyMode" .) "distributed" }}
+{{- $availability := default dict .Values.availability }}
+{{- $verifiedHaRoles := list }}
+{{- if and (hasKey $availability "verifiedHaRoles") (ne $availability.verifiedHaRoles nil) }}
+{{- $verifiedHaRoles = $availability.verifiedHaRoles }}
+{{- end }}
+{{- $globalPdb := default dict .Values.pdb }}
+{{- $globalHpa := default dict .Values.hpa }}
+{{- range $name, $svc := .Values.services }}
+{{- if $svc.enabled }}
+{{- $svcPdb := default dict $svc.pdb }}
+{{- $explicitSvcPdb := and (hasKey $svcPdb "enabled") (ne $svcPdb.enabled nil) }}
+{{- $pdbEnabled := $globalPdb.enabled | default false }}
+{{- if $explicitSvcPdb }}
+{{- $pdbEnabled = $svcPdb.enabled }}
+{{- end }}
+{{- if $pdbEnabled }}
+{{- if not (has $name $verifiedHaRoles) }}
+{{- if $explicitSvcPdb }}
+{{- fail (printf "services.%s.pdb.enabled=true is blocked: role %q is not in availability.verifiedHaRoles" $name $name) }}
+{{- end }}
+{{- else }}
+{{- $replicas := 1 }}
+{{- if and (hasKey $svc "replicas") (ne $svc.replicas nil) }}
+{{- $replicas = int $svc.replicas }}
+{{- end }}
+{{- $svcHpa := default dict $svc.hpa }}
+{{- $hpaEnabled := $globalHpa.enabled | default false }}
+{{- if and (hasKey $svcHpa "enabled") (ne $svcHpa.enabled nil) }}
+{{- $hpaEnabled = $svcHpa.enabled }}
+{{- end }}
+{{- $hpaMinReplicas := int ($globalHpa.minReplicas | default 2) }}
+{{- if and (hasKey $svcHpa "minReplicas") (ne $svcHpa.minReplicas nil) }}
+{{- $hpaMinReplicas = int $svcHpa.minReplicas }}
+{{- end }}
+{{- if or (gt $replicas 1) (and $hpaEnabled (gt $hpaMinReplicas 1)) }}
+{{- $hasMinAvailable := false }}
+{{- $minAvailable := "" }}
+{{- if and (hasKey $svcPdb "minAvailable") (ne $svcPdb.minAvailable nil) }}
+{{- $hasMinAvailable = true }}
+{{- $minAvailable = $svcPdb.minAvailable }}
+{{- else if and (hasKey $globalPdb "minAvailable") (ne $globalPdb.minAvailable nil) }}
+{{- $hasMinAvailable = true }}
+{{- $minAvailable = $globalPdb.minAvailable }}
+{{- end }}
+{{- $hasMaxUnavailable := false }}
+{{- $maxUnavailable := "" }}
+{{- if and (hasKey $svcPdb "maxUnavailable") (ne $svcPdb.maxUnavailable nil) }}
+{{- $hasMaxUnavailable = true }}
+{{- $maxUnavailable = $svcPdb.maxUnavailable }}
+{{- else if and (hasKey $globalPdb "maxUnavailable") (ne $globalPdb.maxUnavailable nil) }}
+{{- $hasMaxUnavailable = true }}
+{{- $maxUnavailable = $globalPdb.maxUnavailable }}
+{{- end }}
+{{- if and $hasMinAvailable $hasMaxUnavailable }}
+{{- fail (printf "PodDisruptionBudget for services.%s cannot specify both minAvailable and maxUnavailable" $name) }}
+{{- end }}
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: {{ include "edk-enterprise.serviceName" (dict "root" $ "name" $name) }}
+  labels:
+    {{- include "edk-enterprise.labels" $ | nindent 4 }}
+    app.kubernetes.io/component: {{ $name }}
+spec:
+  {{- if $hasMaxUnavailable }}
+  maxUnavailable: {{ $maxUnavailable }}
+  {{- else if $hasMinAvailable }}
+  minAvailable: {{ $minAvailable }}
+  {{- else }}
+  minAvailable: 1
+  {{- end }}
+  selector:
+    matchLabels:
+      {{- include "edk-enterprise.selectorLabels" (dict "root" $ "name" $name) | nindent 6 }}
+---
+{{- end }}
+{{- end }}
+{{- end }}
+{{- end }}
+{{- end }}
+{{- end }}

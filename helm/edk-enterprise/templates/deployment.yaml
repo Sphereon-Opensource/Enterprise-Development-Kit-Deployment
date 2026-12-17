@@ -5,7 +5,10 @@
 {{- $spiffeSocketDir := dir (trimPrefix "unix://" $spiffeSocketPath) }}
 {{- $spiffeMountMode := lower (trim (toString (default "csi" $spiffe.socketMountMode))) }}
 {{- $availability := default dict .Values.availability }}
-{{- $verifiedHaRoles := $availability.verifiedHaRoles | default (list "verifier") }}
+{{- $verifiedHaRoles := list }}
+{{- if and (hasKey $availability "verifiedHaRoles") (ne $availability.verifiedHaRoles nil) }}
+{{- $verifiedHaRoles = $availability.verifiedHaRoles }}
+{{- end }}
 {{- range $name, $svc := .Values.services }}
 {{- if $svc.enabled }}
 {{- $grpcReceiver := eq (include "edk-enterprise.serviceIdentity.grpcReceiver" (dict "root" $ "role" $name)) "true" }}
@@ -17,6 +20,12 @@
 {{- $isFederationConsoleTenant := eq $name "federation-console-tenant" }}
 {{- $isFederationConsole := or (eq $name "federation-console") $isFederationConsoleTenant }}
 {{- $isFrontend := or $isAdminConsole $isBusinessWallet $isFederationConsole }}
+{{- $configLocation := trimSuffix "/" (default "/app/config" $svc.configLocation) }}
+{{- range $env := $svc.env }}
+{{- if eq (get $env "name") "SPHEREON_CONFIG_LOCATION" }}
+{{- $configLocation = trimSuffix "/" (toString (get $env "value")) }}
+{{- end }}
+{{- end }}
 {{- $secretAuthoritySecret := "" }}
 {{- if not $isFrontend }}
 {{- $secretAuthoritySecret = index $.Values.secretAuthority.existingSecrets $name }}
@@ -153,9 +162,16 @@ spec:
           imagePullPolicy: {{ $.Values.global.imagePullPolicy }}
           securityContext:
             {{- toYaml $.Values.containerSecurityContext | nindent 12 }}
-          {{- with $svc.command }}
+          {{- if $svc.command }}
           command:
-            {{- toYaml . | nindent 12 }}
+            {{- toYaml $svc.command | nindent 12 }}
+          {{- else if $svc.entrypoint }}
+          command:
+            {{- if kindIs "slice" $svc.entrypoint }}
+            {{- toYaml $svc.entrypoint | nindent 12 }}
+            {{- else }}
+            - {{ $svc.entrypoint | quote }}
+            {{- end }}
           {{- end }}
           {{- with $svc.args }}
           args:
@@ -209,7 +225,7 @@ spec:
             # active-profile overlay (application-container.yml). The platform's
             # platform tenant datasource override is delivered here.
             - name: SPHEREON_CONFIG_LOCATION
-              value: "/app/config"
+              value: {{ $configLocation | quote }}
             {{- if ne $name "platform" }}
             # Satellites use platform-owned configuration as their primary config
             # source. Local file/env config remains bootstrap and explicit override.
@@ -997,7 +1013,8 @@ spec:
             {{- end }}
             {{- end }}
             {{- range $env := $svc.env }}
-            {{- if not (and (eq $name "platform") (has (get $env "name") (list "EXTERNAL_BASE_URL" "ONBOARDING_UI_BASE_URL"))) }}
+            {{- $envName := get $env "name" }}
+            {{- if and (not (and (eq $name "platform") (has $envName (list "EXTERNAL_BASE_URL" "ONBOARDING_UI_BASE_URL")))) (not (and (not $isFrontend) (eq $envName "SPHEREON_CONFIG_LOCATION"))) }}
             {{- toYaml (list $env) | nindent 12 }}
             {{- end }}
             {{- end }}
@@ -1062,7 +1079,7 @@ spec:
             # remains in the separate tenant workload database. It merges on top of the
             # environment configuration as the active-profile config file.
             - name: platform-db-override
-              mountPath: /app/config/application.yml
+              mountPath: {{ printf "%s/application.yml" $configLocation | quote }}
               subPath: application.yml
               readOnly: true
             {{- end }}
@@ -1091,7 +1108,7 @@ spec:
             # The tenant AS base configuration: the local keyless verify provider,
             # KMS role algorithms, and the gRPC KMS routing with a LOCAL verify route.
             - name: tenant-as-config
-              mountPath: /app/config/application.yml
+              mountPath: {{ printf "%s/application.yml" $configLocation | quote }}
               subPath: application.yml
               readOnly: true
             {{- end }}
@@ -1099,19 +1116,19 @@ spec:
             # The tenant KMS base configuration: the trust policy for east-west
             # callers (incl. the tenant AS signing-key seed) and the software provider.
             - name: tenant-kms-config
-              mountPath: /app/config/application.yml
+              mountPath: {{ printf "%s/application.yml" $configLocation | quote }}
               subPath: application.yml
               readOnly: true
             {{- end }}
             {{- if or (eq $name "did") (eq $name "blob") (eq $name "issuer") (eq $name "verifier") (eq $name "wallet-unit") (eq $name "wallet-interaction") (eq $name "wallet-onboarding") }}
             # Service-specific routing, persistence and trust policy. This is a
             # subPath mount, so it REPLACES the image's baked
-            # /app/config/application.yml rather than merging with it. Every key
+            # application.yml rather than merging with it. Every key
             # the baked file supplies must therefore be reproduced here or
             # rendered as an environment variable (see SERVER_REST_AUTH_ENABLED,
             # PORT/REST_PORT and GRPC_ENABLED/GRPC_PORT above).
             - name: runtime-service-config
-              mountPath: /app/config/application.yml
+              mountPath: {{ printf "%s/application.yml" $configLocation | quote }}
               subPath: application.yml
               readOnly: true
             {{- end }}
