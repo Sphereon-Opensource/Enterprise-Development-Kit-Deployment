@@ -160,7 +160,8 @@ spec:
       labels:
         {{- include "edk-enterprise.selectorLabels" (dict "root" . "name" "monolith") | nindent 8 }}
     spec:
-      serviceAccountName: {{ include "edk-enterprise.serviceAccountName" . }}
+      serviceAccountName: {{ include "edk-enterprise.roleServiceAccountName" (dict "root" . "name" "monolith") }}
+      automountServiceAccountToken: {{ include "edk-enterprise.roleAutomountServiceAccountToken" (dict "root" . "name" "monolith") }}
       securityContext:
         {{- toYaml .Values.podSecurityContext | nindent 8 }}
       {{- with .Values.global.imagePullSecrets }}
@@ -457,7 +458,8 @@ spec:
       labels:
         {{- include "edk-enterprise.selectorLabels" (dict "root" $ "name" $console) | nindent 8 }}
     spec:
-      serviceAccountName: {{ include "edk-enterprise.serviceAccountName" $ }}
+      serviceAccountName: {{ include "edk-enterprise.roleServiceAccountName" (dict "root" $ "name" $console) }}
+      automountServiceAccountToken: {{ include "edk-enterprise.roleAutomountServiceAccountToken" (dict "root" $ "name" $console) }}
       securityContext:
         {{- toYaml $.Values.podSecurityContext | nindent 8 }}
       containers:
@@ -603,7 +605,8 @@ spec:
       labels:
         {{- include "edk-enterprise.selectorLabels" (dict "root" . "name" "business-wallet") | nindent 8 }}
     spec:
-      serviceAccountName: {{ include "edk-enterprise.serviceAccountName" . }}
+      serviceAccountName: {{ include "edk-enterprise.roleServiceAccountName" (dict "root" . "name" "business-wallet") }}
+      automountServiceAccountToken: {{ include "edk-enterprise.roleAutomountServiceAccountToken" (dict "root" . "name" "business-wallet") }}
       securityContext:
         {{- toYaml .Values.podSecurityContext | nindent 8 }}
       containers:

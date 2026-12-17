@@ -7,7 +7,6 @@ Only deployed, gateway-enabled services contribute. Audiences come from the iden
 {{- $roles := (.Files.Get "files/service-identity-catalog.yaml" | fromYaml).roles -}}
 {{- $prefixes := dict
   "platform" (list "/api/platform/config/v1/tenants" "/api/tenants" "/api/trust-domain/v1" "/api/vical/v1" "/api/audit/v1" "/api/forms/v1" "/api/modeling/v1" "/api/organization/v1" "/api/services/v1" "/api/v1/config" "/api/semanticmapping/v1" "/api/connector/v1")
-  "tenant-kms" (list "/api/kms/v1")
   "did" (list "/api/did/v1" "/1.0/identifiers")
   "blob" (list "/api/theme/v1" "/api/assets/v1" "/api/blob-store/v1" "/api/users/v1" "/api/v1/schemas" "/api/claimmapping/v1")
   "tenant-as" (list "/api/identity/v1" "/api/identity-auth/v1/admin" "/api/party/v1" "/api/account-actions" "/api/oauth2/v1" "/api/invitation/v1/invitations")

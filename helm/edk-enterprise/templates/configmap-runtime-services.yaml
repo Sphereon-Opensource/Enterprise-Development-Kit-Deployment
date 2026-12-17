@@ -687,6 +687,13 @@ data:
                 endpoint: {{ printf "grpc://%s:%v" (include "edk-enterprise.serviceName" (dict "root" . "name" "wallet-interaction")) .Values.grpc.port | quote }}
                 timeoutMs: 30000
           {{- end }}
+    kv:
+      stores:
+        oid4vp:
+          authorization_session:
+            type: KvStoreConfig
+            backendId: database
+            scopeBinding: TENANT
 ---
 {{- end }}
 {{- if and (eq (include "edk-enterprise.topologyMode" .) "distributed") (index .Values.services "wallet-unit").enabled }}

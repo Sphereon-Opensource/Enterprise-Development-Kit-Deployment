@@ -1,4 +1,11 @@
 {{- if eq (include "edk-enterprise.topologyMode" .) "distributed" }}
+{{- $spiffeActive := eq (include "edk-enterprise.spiffeActive" .) "true" }}
+{{- $spiffe := default dict .Values.spiffe }}
+{{- $spiffeSocketPath := include "edk-enterprise.spiffeSocketPath" . }}
+{{- $spiffeSocketDir := dir (trimPrefix "unix://" $spiffeSocketPath) }}
+{{- $spiffeMountMode := lower (trim (toString (default "csi" $spiffe.socketMountMode))) }}
+{{- $availability := default dict .Values.availability }}
+{{- $verifiedHaRoles := $availability.verifiedHaRoles | default (list "verifier") }}
 {{- range $name, $svc := .Values.services }}
 {{- if $svc.enabled }}
 {{- $grpcReceiver := eq (include "edk-enterprise.serviceIdentity.grpcReceiver" (dict "root" $ "role" $name)) "true" }}
@@ -24,11 +31,21 @@ metadata:
 spec:
   replicas: {{ $svc.replicas }}
   {{- if not $isFrontend }}
+  {{- if and (has $name $verifiedHaRoles) (ne $name "platform") }}
+  {{- /* HA-verified non-migrator services (such as verifier) support
+         zero-downtime rolling upgrades without conflicting schema migrations. */}}
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxUnavailable: 0
+      maxSurge: 1
+  {{- else }}
   {{- /* Database schema migrations are fail-closed single-writer. RollingUpdate
          would run two schema generations against the same database at once and
          crash-loop the outgoing release, so the old pod must stop first. */}}
   strategy:
     type: Recreate
+  {{- end }}
   {{- end }}
   selector:
     matchLabels:
@@ -59,7 +76,8 @@ spec:
         edk.sphereon.com/tenant-kms-identity: "true"
         {{- end }}
     spec:
-      serviceAccountName: {{ if eq $name "platform" }}{{ include "edk-enterprise.platformServiceAccountName" $ }}{{ else }}{{ include "edk-enterprise.serviceAccountName" $ }}{{ end }}
+      serviceAccountName: {{ include "edk-enterprise.roleServiceAccountName" (dict "root" $ "name" $name) }}
+      automountServiceAccountToken: {{ include "edk-enterprise.roleAutomountServiceAccountToken" (dict "root" $ "name" $name) }}
       securityContext:
         {{- toYaml $.Values.podSecurityContext | nindent 8 }}
       {{- with $.Values.global.imagePullSecrets }}
@@ -221,7 +239,17 @@ spec:
             - name: GRPC_PORT
               value: {{ $.Values.grpc.port | quote }}
             - name: GRPC_AUTH_MODE
-              value: {{ $.Values.grpc.authMode | quote }}
+              value: {{ if $spiffeActive }}"spiffe"{{ else }}{{ $.Values.grpc.authMode | quote }}{{ end }}
+            {{- if $spiffeActive }}
+            - name: SPIFFE_ENDPOINT_SOCKET
+              value: {{ include "edk-enterprise.spiffeEndpointSocket" $ | quote }}
+            - name: SPIFFE_TRUST_DOMAIN
+              value: {{ trim (toString $spiffe.trustDomain) | quote }}
+            - name: SPIFFE_WORKLOAD_ROLE
+              value: {{ include "edk-enterprise.serviceIdentity.spiffeRole" (dict "root" $ "role" $name) | quote }}
+            - name: VDX_SPIFFE_SKIP_STATIC_FIRST_PARTY_SECRETS
+              value: {{ $spiffe.skipStaticFirstPartySecrets | default true | quote }}
+            {{- end }}
             {{- with $.Values.grpc.tls }}
             {{- if .cert }}
             - name: GRPC_TLS_CERT
@@ -1122,6 +1150,11 @@ spec:
               subPath: license-root-ca.pem
               readOnly: true
             {{- end }}
+            {{- if and (not $isFrontend) $spiffeActive }}
+            - name: spiffe-workload-api
+              mountPath: {{ $spiffeSocketDir | quote }}
+              readOnly: true
+            {{- end }}
             {{- with $svc.volumeMounts }}
             {{- toYaml . | nindent 12 }}
             {{- end }}
@@ -1225,6 +1258,18 @@ spec:
         - name: blob-store
           persistentVolumeClaim:
             claimName: {{ $.Values.blobPersistence.existingClaim | default (printf "%s-blob-store" (include "edk-enterprise.fullname" $)) }}
+        {{- end }}
+        {{- if and (not $isFrontend) $spiffeActive }}
+        - name: spiffe-workload-api
+          {{- if eq $spiffeMountMode "hostpath" }}
+          hostPath:
+            path: {{ $spiffeSocketDir | quote }}
+            type: DirectoryOrCreate
+          {{- else }}
+          csi:
+            driver: csi.spiffe.io
+            readOnly: true
+          {{- end }}
         {{- end }}
         {{- with $svc.volumes }}
         {{- toYaml . | nindent 8 }}

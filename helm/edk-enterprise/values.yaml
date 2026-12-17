@@ -346,12 +346,31 @@ grpc:
   enabled: true
   port: 9090
   # service-jwt is application JWT on plaintext gRPC; it is not mTLS.
+  # mtls needs grpc.tls cert paths; mesh-mtls is sidecar TLS + app JWT.
+  # spiffe uses SPIRE Workload API X.509-SVID mTLS and requires spiffe.trustDomain.
   authMode: service-jwt
   allowInsecureNone: false
   tls:
     cert: ""
     key: ""
     clientCa: ""
+
+# SPIFFE / SPIRE workload identity configuration. When grpc.authMode=spiffe or
+# spiffe.enabled=true, backend workloads mount the SPIRE Workload API socket
+# and authenticate east-west gRPC via X.509-SVID mTLS.
+spiffe:
+  enabled: false
+  trustDomain: ""
+  workloadApiSocketPath: /run/spire/sockets/agent.sock
+  # Socket mount mode: "csi" (csi.spiffe.io) or "hostPath"
+  socketMountMode: csi
+  skipStaticFirstPartySecrets: true
+
+# Horizontal scaling / HA guardrails. Unverified roles default to 1 replica and
+# fail closed if scaled above 1 unless explicitly cleared in verifiedHaRoles.
+availability:
+  verifiedHaRoles:
+    - verifier
 
 logging:
   # Minimum level for application logs in every service: TRACE, DEBUG, INFO, WARN,
@@ -707,6 +726,7 @@ kmsLifecycle:
 
 serviceAccount:
   create: true
+  automountServiceAccountToken: false
   name: ""
   annotations: {}
   # The platform receives its own identity because only the control plane may
@@ -715,6 +735,11 @@ serviceAccount:
     create: true
     name: ""
     annotations: {}
+  # Optional per-role ServiceAccount overrides (create, name, annotations,
+  # automountServiceAccountToken). Every enabled workload receives its own
+  # dedicated ServiceAccount (<fullname>-<role>) with
+  # automountServiceAccountToken: false by default.
+  roles: {}
 
 podAnnotations: {}
 podSecurityContext:
@@ -997,7 +1022,6 @@ services:
         - /oauth2
         - /login
         - /logout
-        - /api/trust-domain/v1
       annotations: {}
     internalIngress:
       enabled: false

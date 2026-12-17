@@ -578,7 +578,7 @@
       "properties": {
         "enabled": { "type": "boolean" },
         "port": { "type": "integer", "minimum": 1, "maximum": 65535 },
-        "authMode": { "type": "string", "enum": ["service-jwt", "mtls", "mesh-mtls", "none"] },
+        "authMode": { "type": "string", "enum": ["service-jwt", "mtls", "mesh-mtls", "spiffe", "none"] },
         "allowInsecureNone": { "type": "boolean" },
         "tls": {
           "type": "object",
@@ -588,6 +588,28 @@
             "key": { "type": "string" },
             "clientCa": { "type": "string" }
           }
+        }
+      }
+    },
+    "spiffe": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": { "type": "boolean" },
+        "trustDomain": { "type": "string" },
+        "workloadApiSocketPath": { "type": "string" },
+        "socketMountMode": { "type": "string", "enum": ["csi", "hostPath"] },
+        "skipStaticFirstPartySecrets": { "type": "boolean" }
+      }
+    },
+    "availability": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "verifiedHaRoles": {
+          "type": "array",
+          "items": { "type": "string", "minLength": 1 },
+          "uniqueItems": true
         }
       }
     },
@@ -870,6 +892,7 @@
       "additionalProperties": true,
       "properties": {
         "create": { "type": "boolean" },
+        "automountServiceAccountToken": { "type": "boolean" },
         "name": { "type": "string" },
         "annotations": {
           "type": "object",
@@ -881,10 +904,27 @@
           "required": ["create", "name", "annotations"],
           "properties": {
             "create": { "type": "boolean" },
+            "automountServiceAccountToken": { "type": "boolean" },
             "name": { "type": "string" },
             "annotations": {
               "type": "object",
               "additionalProperties": { "type": "string" }
+            }
+          }
+        },
+        "roles": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "create": { "type": "boolean" },
+              "automountServiceAccountToken": { "type": "boolean" },
+              "name": { "type": "string" },
+              "annotations": {
+                "type": "object",
+                "additionalProperties": { "type": "string" }
+              }
             }
           }
         }

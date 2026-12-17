@@ -5,6 +5,7 @@
 {{- include "edk-enterprise.validateEmail" . -}}
 {{- include "edk-enterprise.validateGatewayTls" . -}}
 {{- include "edk-enterprise.validateGrpcAuthMode" . -}}
+{{- include "edk-enterprise.validateReplicaGuardrails" . -}}
 {{- include "edk-enterprise.validateRuntimeSecrets" . -}}
 {{- include "edk-enterprise.validateTenantKmsDependency" . -}}
 {{- include "edk-enterprise.validateRuntimeDependencies" . -}}

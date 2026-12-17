@@ -358,13 +358,6 @@ name, or an empty list for services that are not tenant-routed.
 - /direct_post
 - /api/oid4vp/v1
 - /api/dcql/v1
-{{- else if eq $name "tenant-kms" -}}
-{{/* The runtime KMS API is advertised on the TENANT origin by the bootstrap
-     runtime-config (tenantKms.endpoints.api = /api/kms/v1), so the tenant host
-     must route it. Tenant scoping comes from the bearer, not the host, which is
-     why the Compose gateway routes this path on any host at a priority above the
-     platform catch-all. */}}
-- /api/kms/v1
 {{- else if eq $name "did" -}}
 - /1.0/identifiers
 - /.well-known/did.json
@@ -390,7 +383,6 @@ name, or an empty list for services that are not tenant-routed.
 {{/* The invitation REST API (mint, resolve, redeem) is served by its owner, which on tenant hosts is tenant-AS. */}}
 - /api/invitation/v1/invitations
 - /api/invitation/v1/redeem
-- /api/trust-domain/v1
 - /.well-known/oauth-authorization-server
 - /.well-known/openid-configuration
 - /.well-known/jwks.json
@@ -425,6 +417,93 @@ name, or an empty list for services that are not tenant-routed.
 {{- else -}}
 {{- required "serviceAccount.platform.name is required when serviceAccount.platform.create=false" .Values.serviceAccount.platform.name -}}
 {{- end -}}
+{{- end -}}
+
+{{- define "edk-enterprise.roleServiceAccountConfig" -}}
+{{- $roles := default dict .root.Values.serviceAccount.roles -}}
+{{- $cfg := default dict (index $roles .name) -}}
+{{- toYaml $cfg -}}
+{{- end -}}
+
+{{- define "edk-enterprise.roleServiceAccountCreate" -}}
+{{- if eq .name "platform" -}}
+{{- if .root.Values.serviceAccount.platform.create }}true{{ else }}false{{ end -}}
+{{- else -}}
+{{- $cfg := include "edk-enterprise.roleServiceAccountConfig" . | fromYaml -}}
+{{- if hasKey $cfg "create" -}}
+{{- if $cfg.create }}true{{ else }}false{{ end -}}
+{{- else if .root.Values.serviceAccount.create -}}
+true
+{{- else -}}
+false
+{{- end -}}
+{{- end -}}
+{{- end -}}
+
+{{- define "edk-enterprise.roleServiceAccountName" -}}
+{{- if eq .name "platform" -}}
+{{- include "edk-enterprise.platformServiceAccountName" .root -}}
+{{- else -}}
+{{- $cfg := include "edk-enterprise.roleServiceAccountConfig" . | fromYaml -}}
+{{- $create := eq (include "edk-enterprise.roleServiceAccountCreate" .) "true" -}}
+{{- if $create -}}
+{{- default (printf "%s-%s" (include "edk-enterprise.fullname" .root) .name | trunc 63 | trimSuffix "-") $cfg.name -}}
+{{- else if $cfg.name -}}
+{{- $cfg.name -}}
+{{- else -}}
+{{- default "default" .root.Values.serviceAccount.name -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
+
+{{- define "edk-enterprise.roleAutomountServiceAccountToken" -}}
+{{- $defaultAutomount := .root.Values.serviceAccount.automountServiceAccountToken | default false -}}
+{{- if eq .name "platform" -}}
+{{- if hasKey .root.Values.serviceAccount.platform "automountServiceAccountToken" -}}
+{{- if .root.Values.serviceAccount.platform.automountServiceAccountToken }}true{{ else }}false{{ end -}}
+{{- else if $defaultAutomount -}}
+true
+{{- else -}}
+false
+{{- end -}}
+{{- else -}}
+{{- $cfg := include "edk-enterprise.roleServiceAccountConfig" . | fromYaml -}}
+{{- if hasKey $cfg "automountServiceAccountToken" -}}
+{{- if $cfg.automountServiceAccountToken }}true{{ else }}false{{ end -}}
+{{- else if $defaultAutomount -}}
+true
+{{- else -}}
+false
+{{- end -}}
+{{- end -}}
+{{- end -}}
+
+{{- define "edk-enterprise.spiffeActive" -}}
+{{- $mode := lower (trim (toString (default "" .Values.grpc.authMode))) -}}
+{{- $spiffe := default dict .Values.spiffe -}}
+{{- if or (eq $mode "spiffe") ($spiffe.enabled | default false) -}}
+true
+{{- end -}}
+{{- end -}}
+
+{{- define "edk-enterprise.spiffeSocketPath" -}}
+{{- $spiffe := default dict .Values.spiffe -}}
+{{- trim (toString (default "/run/spire/sockets/agent.sock" $spiffe.workloadApiSocketPath)) -}}
+{{- end -}}
+
+{{- define "edk-enterprise.spiffeEndpointSocket" -}}
+{{- $socketPath := include "edk-enterprise.spiffeSocketPath" . -}}
+{{- if hasPrefix "unix://" $socketPath -}}
+{{- $socketPath -}}
+{{- else -}}
+{{- printf "unix://%s" $socketPath -}}
+{{- end -}}
+{{- end -}}
+
+{{- define "edk-enterprise.serviceIdentity.spiffeRole" -}}
+{{- $role := .role | default .name -}}
+{{- $row := include "edk-enterprise.serviceIdentity.role" (dict "root" .root "role" $role) | fromYaml -}}
+{{- required (printf "service-identity role %q has no spiffeRole declared in files/service-identity-catalog.yaml" $role) $row.spiffeRole -}}
 {{- end -}}
 
 {{- define "edk-enterprise.validateImageRegistry" -}}
@@ -480,16 +559,21 @@ may use `latest`, but only with an Always pull policy.
 {{- end -}}
 {{- end -}}
 
-{{/* Fail closed on unknown gRPC auth aliases, insecure none, or mtls without certs. */}}
+{{/* Fail closed on unknown gRPC auth aliases, insecure none, mtls without certs, or invalid SPIFFE config. */}}
 {{- define "edk-enterprise.validateGrpcAuthMode" -}}
 {{- $mode := lower (trim (toString (default "" .Values.grpc.authMode))) -}}
 {{- $allowNone := .Values.grpc.allowInsecureNone | default false -}}
+{{- $spiffe := default dict .Values.spiffe -}}
+{{- $spiffeEnabled := $spiffe.enabled | default false -}}
 {{- if eq $mode "none" -}}
+{{- if $spiffeEnabled -}}
+{{- fail "grpc.authMode=none cannot be combined with spiffe.enabled=true" -}}
+{{- end -}}
 {{- if not $allowNone -}}
 {{- fail "grpc.authMode=none requires grpc.allowInsecureNone=true" -}}
 {{- end -}}
-{{- else if not (has $mode (list "service-jwt" "mtls" "mesh-mtls")) -}}
-{{- fail (printf "grpc.authMode must be one of service-jwt, mtls, mesh-mtls (or none with grpc.allowInsecureNone=true); got %q." .Values.grpc.authMode) -}}
+{{- else if not (has $mode (list "service-jwt" "mtls" "mesh-mtls" "spiffe")) -}}
+{{- fail (printf "grpc.authMode must be one of service-jwt, mtls, mesh-mtls, spiffe (or none with grpc.allowInsecureNone=true); got %q." .Values.grpc.authMode) -}}
 {{- end -}}
 {{- if eq $mode "mtls" -}}
 {{- $tls := default dict .Values.grpc.tls -}}
@@ -498,6 +582,93 @@ may use `latest`, but only with an Always pull policy.
 {{- $ca := trim (toString (default "" $tls.clientCa)) -}}
 {{- if or (eq $cert "") (eq $key "") (eq $ca "") -}}
 {{- fail "grpc.authMode=mtls requires grpc.tls.cert, grpc.tls.key, and grpc.tls.clientCa" -}}
+{{- end -}}
+{{- end -}}
+{{- if or (eq $mode "spiffe") $spiffeEnabled -}}
+{{- $trustDomain := trim (toString (default "" $spiffe.trustDomain)) -}}
+{{- $socketPath := trim (toString (default "" $spiffe.workloadApiSocketPath)) -}}
+{{- if eq $trustDomain "" -}}
+{{- fail "spiffe.trustDomain is required when grpc.authMode=spiffe or spiffe.enabled=true" -}}
+{{- end -}}
+{{- if or (contains "://" $trustDomain) (contains "/" $trustDomain) (contains " " $trustDomain) -}}
+{{- fail (printf "spiffe.trustDomain must be a bare trust domain without scheme or path; got %q." $trustDomain) -}}
+{{- end -}}
+{{- if eq $socketPath "" -}}
+{{- fail "spiffe.workloadApiSocketPath must be non-empty when grpc.authMode=spiffe or spiffe.enabled=true" -}}
+{{- end -}}
+{{- $mountMode := lower (trim (toString (default "csi" $spiffe.socketMountMode))) -}}
+{{- if not (has $mountMode (list "csi" "hostpath")) -}}
+{{- fail (printf "spiffe.socketMountMode must be csi or hostPath; got %q." $spiffe.socketMountMode) -}}
+{{- end -}}
+{{- if eq (include "edk-enterprise.topologyMode" .) "distributed" -}}
+{{- $catalog := include "edk-enterprise.serviceIdentity.catalogYaml" . | fromYaml -}}
+{{- $seenSas := dict -}}
+{{- range $name, $svc := .Values.services -}}
+{{- if $svc.enabled -}}
+{{- $saName := include "edk-enterprise.roleServiceAccountName" (dict "root" $ "name" $name) -}}
+{{- if eq $saName "default" -}}
+{{- fail (printf "SPIFFE workloads require a dedicated non-default ServiceAccount for services.%s" $name) -}}
+{{- end -}}
+{{- if hasKey $seenSas $saName -}}
+{{- fail (printf "SPIFFE workloads require distinct per-role ServiceAccounts; services.%s and services.%s share %q" (index $seenSas $saName) $name $saName) -}}
+{{- end -}}
+{{- $_ := set $seenSas $saName $name -}}
+{{- if not (has $name (list "admin-console" "admin-console-tenant" "federation-console" "federation-console-tenant" "business-wallet")) -}}
+{{- $row := index $catalog.roles $name -}}
+{{- if not (and $row $row.spiffeRole) -}}
+{{- fail (printf "SPIFFE requires a spiffeRole entry in files/service-identity-catalog.yaml for enabled workload %q" $name) -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
+
+{{/* Fail closed when an unverified role requests more than 1 replica without explicit HA clearance. */}}
+{{- define "edk-enterprise.validateReplicaGuardrails" -}}
+{{- $availability := default dict .Values.availability -}}
+{{- $verifiedHaRoles := $availability.verifiedHaRoles | default (list "verifier") -}}
+{{- if eq (include "edk-enterprise.topologyMode" .) "distributed" -}}
+{{- range $name, $svc := .Values.services -}}
+{{- if $svc.enabled -}}
+{{- $replicas := 1 -}}
+{{- if and (hasKey $svc "replicas") (ne $svc.replicas nil) -}}
+{{- $replicas = int $svc.replicas -}}
+{{- end -}}
+{{- if lt $replicas 0 -}}
+{{- fail (printf "services.%s.replicas must be >= 0; got %d" $name $replicas) -}}
+{{- end -}}
+{{- if and (gt $replicas 1) (not (has $name $verifiedHaRoles)) -}}
+{{- fail (printf "services.%s.replicas=%d is blocked: role %q is unverified for multi-replica operation; keep replicas <= 1 or add %q to availability.verifiedHaRoles only after HA verification" $name $replicas $name $name) -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
+{{- else -}}
+{{- $monolithReplicas := 1 -}}
+{{- if and (hasKey .Values.monolith "replicas") (ne .Values.monolith.replicas nil) -}}
+{{- $monolithReplicas = int .Values.monolith.replicas -}}
+{{- end -}}
+{{- if lt $monolithReplicas 0 -}}
+{{- fail (printf "monolith.replicas must be >= 0; got %d" $monolithReplicas) -}}
+{{- end -}}
+{{- if and (gt $monolithReplicas 1) (not (has "monolith" $verifiedHaRoles)) -}}
+{{- fail (printf "monolith.replicas=%d is blocked: monolith is unverified for multi-replica operation; keep replicas <= 1 or add \"monolith\" to availability.verifiedHaRoles only after HA verification" $monolithReplicas) -}}
+{{- end -}}
+{{- range $name := list "admin-console" "admin-console-tenant" "business-wallet" -}}
+{{- $svc := index $.Values.services $name -}}
+{{- if and $svc $svc.enabled -}}
+{{- $replicas := 1 -}}
+{{- if and (hasKey $svc "replicas") (ne $svc.replicas nil) -}}
+{{- $replicas = int $svc.replicas -}}
+{{- end -}}
+{{- if lt $replicas 0 -}}
+{{- fail (printf "services.%s.replicas must be >= 0; got %d" $name $replicas) -}}
+{{- end -}}
+{{- if and (gt $replicas 1) (not (has $name $verifiedHaRoles)) -}}
+{{- fail (printf "services.%s.replicas=%d is blocked: role %q is unverified for multi-replica operation; keep replicas <= 1 or add %q to availability.verifiedHaRoles only after HA verification" $name $replicas $name $name) -}}
+{{- end -}}
+{{- end -}}
 {{- end -}}
 {{- end -}}
 {{- end -}}

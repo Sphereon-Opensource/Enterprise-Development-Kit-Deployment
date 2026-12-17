@@ -584,45 +584,6 @@ spec:
         - name: {{ include "edk-enterprise.serviceName" (dict "root" . "name" "issuer") }}
           port: {{ .Values.services.issuer.restPort }}
 ---
-# TS 11 attestation catalogs are issuer-owned. Platform is central control and
-# carries no catalog route, so both the management API and the anonymous public
-# SchemaMeta reads project onto the tenant host against the issuer.
-apiVersion: gateway.networking.k8s.io/v1
-kind: HTTPRoute
-metadata:
-  name: {{ include "edk-enterprise.fullname" . }}-issuer-catalogs
-  labels:
-    {{- include "edk-enterprise.labels" . | nindent 4 }}
-    app.kubernetes.io/component: issuer
-spec:
-  parentRefs:
-    - name: {{ $gatewayName }}
-      sectionName: https
-  hostnames:
-    - {{ $wildcard | quote }}
-  rules:
-    - {{ if $preserveOriginalHost }}
-      filters:
-        - type: ExtensionRef
-          extensionRef:
-            group: gateway.envoyproxy.io
-            kind: HTTPRouteFilter
-            name: {{ $edgeHostFilterName }}
-      {{ end }}
-      matches:
-        - path:
-            type: PathPrefix
-            value: /api/catalog/attestation/v1
-        - path:
-            type: PathPrefix
-            value: /api/catalog/attribute/v1
-        - path:
-            type: PathPrefix
-            value: /public/catalogs
-      backendRefs:
-        - name: {{ include "edk-enterprise.serviceName" (dict "root" . "name" "issuer") }}
-          port: {{ .Values.services.issuer.restPort }}
----
 # A catalog slug is unique within its tenant, not across the install, so the
 # operator host cannot resolve which tenant owns one and must never guess. These
 # paths are more specific than the platform route's / catch-all, so a catalog URL
@@ -731,10 +692,10 @@ spec:
 ---
 {{- end }}
 {{- if .Values.services.platform.enabled }}
-# Tenant-host platform projections used by the theme, trust-domain, and
-# tenant-scoped platform-config APIs. Wallet entitlement moves to the dedicated
-# onboarding route whenever the in-chart service or an external integration is
-# enabled.
+# Tenant-host platform projections used by the trust-domain and
+# tenant-scoped platform-config APIs. Theme APIs belong to blob only. Wallet
+# entitlement moves to the dedicated onboarding route whenever the in-chart
+# service or an external integration is enabled.
 apiVersion: gateway.networking.k8s.io/v1
 kind: HTTPRoute
 metadata:
@@ -758,9 +719,6 @@ spec:
             name: {{ $edgeHostFilterName }}
       {{ end }}
       matches:
-        - path:
-            type: PathPrefix
-            value: /api/theme/v1
         {{- if ne (include "edk-enterprise.walletOnboardingEnabled" .) "true" }}
         - path:
             type: PathPrefix
@@ -866,22 +824,21 @@ spec:
           port: {{ include "edk-enterprise.walletOnboardingBackendRestPort" . | int }}
 ---
 {{- end }}
-{{- range $name := list "did" "tenant-kms" }}
-{{- $svc := index $.Values.services $name }}
-{{- if $svc.enabled }}
+{{- if .Values.services.did.enabled }}
 # Operator-host DID management projection. Typed KMS resources are platform
-# configuration routes; tenant-KMS command traffic remains internal gRPC.
+# configuration routes; tenant-KMS remains internal gRPC only and is never
+# exposed on the public gateway.
 apiVersion: gateway.networking.k8s.io/v1
 kind: HTTPRoute
 metadata:
-  name: {{ include "edk-enterprise.fullname" $ }}-{{ $name }}-operator
+  name: {{ include "edk-enterprise.fullname" . }}-did-operator
   {{- with $platformRouteAnnotations }}
   annotations:
     {{- toYaml . | nindent 4 }}
   {{- end }}
   labels:
-    {{- include "edk-enterprise.labels" $ | nindent 4 }}
-    app.kubernetes.io/component: {{ $name }}
+    {{- include "edk-enterprise.labels" . | nindent 4 }}
+    app.kubernetes.io/component: did
 spec:
   parentRefs:
     - name: {{ $gatewayName }}
@@ -892,12 +849,11 @@ spec:
     - matches:
         - path:
             type: PathPrefix
-            value: {{ ternary "/api/kms/v1" "/api/did/v1" (eq $name "tenant-kms") | quote }}
+            value: "/api/did/v1"
       backendRefs:
-        - name: {{ include "edk-enterprise.serviceName" (dict "root" $ "name" $name) }}
-          port: {{ $svc.restPort }}
+        - name: {{ include "edk-enterprise.serviceName" (dict "root" . "name" "did") }}
+          port: {{ .Values.services.did.restPort }}
 ---
-{{- end }}
 {{- end }}
 {{- if and .Values.services.platform.enabled (index .Values.services "tenant-as").enabled }}
 # OpenID Federation endpoints of entities identified by the bare tenant origin. The

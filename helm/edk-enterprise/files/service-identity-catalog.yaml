@@ -4,11 +4,15 @@ schemaVersion: 1
 roles:
   platform:
     kind: workload
+    spiffeRole: platform
+    targetImage: enterprise-platform
+    entrypoint: /app/app
     clientId: platform-service
     serviceId: service-platform
     receiverAudience: enterprise-platform
     defaultStsAudience: null
     extraStsAudiences:
+      - tenant-as
       - workflow
       - portal
     grpcReceiver: true
@@ -41,12 +45,17 @@ roles:
       - wallet-onboarding
   tenant-kms:
     kind: satellite
+    spiffeRole: tenant-kms
+    targetImage: enterprise-tenant-kms
+    entrypoint: /app/app
     clientId: kms-service
     serviceId: service-crypto
     receiverAudience: enterprise-tenant-kms
     defaultStsAudience: platform
     extraStsAudiences:
       - tenant-kms
+      - tenant-as
+      - did
     grpcReceiver: true
     peersIn:
       - workflow
@@ -66,8 +75,12 @@ roles:
     peersOut:
       - tenant-as
       - platform
+      - did
   tenant-as:
     kind: satellite
+    spiffeRole: tenant-as
+    targetImage: enterprise-tenant-as
+    entrypoint: /app/app
     clientId: tenant-as-service
     serviceId: service-tenant-as
     receiverAudience: enterprise-tenant-as
@@ -124,6 +137,9 @@ roles:
       - issuer
   inbox:
     kind: satellite
+    spiffeRole: inbox
+    targetImage: vdx-messaging
+    entrypoint: /app/inbox
     clientId: inbox-service
     serviceId: service-inbox
     receiverAudience: enterprise-inbox
@@ -136,6 +152,7 @@ roles:
     peersOut:
       - platform
       - tenant-kms
+      - wallet-interaction
   portal:
     kind: satellite
     clientId: portal-service
@@ -143,6 +160,7 @@ roles:
     receiverAudience: enterprise-portal
     defaultStsAudience: platform
     extraStsAudiences:
+      - tenant-as
       - tenant-kms
       - workflow
       - issuer
@@ -162,6 +180,9 @@ roles:
       - blob
   did:
     kind: satellite
+    spiffeRole: did
+    targetImage: service-data
+    entrypoint: /app/did
     clientId: did-service
     serviceId: service-data
     receiverAudience: enterprise-tenant-did
@@ -171,6 +192,7 @@ roles:
     grpcReceiver: false
     peersIn:
       - platform
+      - tenant-kms
       - issuer
       - verifier
       - admin-console
@@ -181,6 +203,9 @@ roles:
       - platform
   issuer:
     kind: satellite
+    spiffeRole: issuer
+    targetImage: edk-credentials
+    entrypoint: /app/issuer
     clientId: issuer-service
     serviceId: service-oid4vci
     receiverAudience: enterprise-issuer
@@ -208,6 +233,9 @@ roles:
       - business-wallet-runtime
   verifier:
     kind: satellite
+    spiffeRole: verifier
+    targetImage: edk-credentials
+    entrypoint: /app/verifier
     clientId: verifier-service
     serviceId: service-oid4vp
     receiverAudience: enterprise-verifier
@@ -232,12 +260,16 @@ roles:
       - wallet-interaction
   blob:
     kind: satellite
+    spiffeRole: blob
+    targetImage: service-data
+    entrypoint: /app/blob
     clientId: blob-service
     serviceId: service-blob
     receiverAudience: enterprise-blob
     defaultStsAudience: platform
     extraStsAudiences:
       - blob
+      - tenant-as
     grpcReceiver: true
     peersIn:
       - portal
@@ -251,6 +283,9 @@ roles:
       - platform
   wallet-unit:
     kind: satellite
+    spiffeRole: wallet-unit
+    targetImage: vdx-edge-wallet
+    entrypoint: /app/wallet-unit
     clientId: wallet-unit-service
     serviceId: service-wallet-unit
     receiverAudience: enterprise-wallet-unit
@@ -258,16 +293,22 @@ roles:
     extraStsAudiences:
       - wallet-onboarding
       - tenant-kms
+      - business-wallet-runtime
     grpcReceiver: true
     peersIn:
       - wallet-interaction
       - wallet-onboarding
+      - business-wallet-runtime
     peersOut:
       - platform
       - wallet-onboarding
       - tenant-kms
+      - business-wallet-runtime
   wallet-interaction:
     kind: satellite
+    spiffeRole: wallet-interaction
+    targetImage: vdx-edge-wallet
+    entrypoint: /app/wallet-interaction
     clientId: wallet-interaction-service
     serviceId: service-wallet-interaction
     receiverAudience: enterprise-wallet-interaction
@@ -281,6 +322,8 @@ roles:
     peersIn:
       - issuer
       - verifier
+      - wallet-onboarding
+      - inbox
     peersOut:
       - wallet-onboarding
       - wallet-unit
@@ -289,6 +332,9 @@ roles:
       - business-wallet-runtime
   wallet-onboarding:
     kind: satellite
+    spiffeRole: wallet-onboarding
+    targetImage: vdx-edge-wallet
+    entrypoint: /app/wallet-onboarding
     clientId: wallet-onboarding-service
     serviceId: service-wallet-onboarding
     receiverAudience: enterprise-wallet-onboarding
@@ -297,20 +343,30 @@ roles:
       - tenant-kms
       - wallet-unit
       - tenant-as
+      - wallet-interaction
+      - business-wallet-runtime
+      - service-email
     grpcReceiver: true
     peersIn:
       - platform
       - admin-console
       - admin-console-tenant
       - wallet-interaction
+      - business-wallet-runtime
     peersOut:
       - platform
       - tenant-kms
       - wallet-unit
       - tenant-as
+      - wallet-interaction
+      - business-wallet-runtime
+      - service-email
   # Notification host for invitation and onboarding mail. A receiver only: it holds no client of its own.
   service-email:
     kind: satellite
+    spiffeRole: delivery
+    targetImage: vdx-messaging
+    entrypoint: /app/delivery
     clientId: null
     serviceId: service-email
     receiverAudience: service-email
@@ -319,6 +375,7 @@ roles:
     grpcReceiver: false
     peersIn:
       - tenant-as
+      - wallet-onboarding
     peersOut: []
   admin-console:
     kind: bff
@@ -382,6 +439,9 @@ roles:
   # The backend workload is distinct from the business-wallet browser application below.
   business-wallet-runtime:
     kind: satellite
+    spiffeRole: business-wallet
+    targetImage: vdx-business-wallet
+    entrypoint: /app/business-wallet
     clientId: business-wallet-service
     serviceId: service-business-wallet
     receiverAudience: vdx-business-wallet
@@ -389,6 +449,7 @@ roles:
     extraStsAudiences:
       - wallet-unit
       - tenant-kms
+      - wallet-onboarding
     grpcReceiver: true
     peersIn:
       - wallet-unit
@@ -399,6 +460,7 @@ roles:
       - platform
       - wallet-unit
       - tenant-kms
+      - wallet-onboarding
   business-wallet:
     kind: frontend
     clientId: null
