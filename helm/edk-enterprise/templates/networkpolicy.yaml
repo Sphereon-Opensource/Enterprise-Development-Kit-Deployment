@@ -57,6 +57,10 @@ spec:
         - protocol: TCP
           port: grpc
         {{- end }}
+        {{- if and (eq (include "edk-enterprise.spiffeActive" $) "true") (eq $name "platform") }}
+        - protocol: TCP
+          port: private-sts
+        {{- end }}
     {{- end }}
     {{- if $.Values.networkPolicy.metricsScraper.enabled }}
     - from:
@@ -181,6 +185,10 @@ spec:
       ports:
         - protocol: TCP
           port: rest
+        {{- if and (eq (include "edk-enterprise.spiffeActive" $) "true") (eq $peer "platform") }}
+        - protocol: TCP
+          port: private-sts
+        {{- end }}
         {{- if and $.Values.grpc.enabled $peerGrpcReceiver }}
         - protocol: TCP
           port: grpc

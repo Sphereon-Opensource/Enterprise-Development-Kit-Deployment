@@ -1,93 +1,71 @@
 #!/usr/bin/env sh
+# EDK hardening SQL, RLS and the datasource config require these exact role names.
+# The two PostgreSQL servers have independent role catalogs and passwords.
 set -eu
 
 marker=${PGDATA:-/var/lib/postgresql/data}/.edk-secret-management-roles-ready
-
 pg_isready --username "${POSTGRES_USER}" --dbname "${POSTGRES_DB}" >/dev/null 2>&1 || exit 1
 [ -f "$marker" ] && exit 0
 
-if [ -z "${SECRET_MANAGEMENT_ADMIN_DB_PASSWORD:-}" ]; then
-  echo "SECRET_MANAGEMENT_ADMIN_DB_PASSWORD is required" >&2
-  exit 1
-fi
-if [ -z "${SECRET_MANAGEMENT_TENANT_DB_PASSWORD:-}" ]; then
-  echo "SECRET_MANAGEMENT_TENANT_DB_PASSWORD is required" >&2
-  exit 1
-fi
-if [ -z "${SECRET_MANAGEMENT_RUNTIME_DB_PASSWORD:-}" ]; then
-  echo "SECRET_MANAGEMENT_RUNTIME_DB_PASSWORD is required" >&2
-  exit 1
-fi
+scope=${EDK_POSTGRES_SCOPE:-$POSTGRES_DB}
+case "$scope" in
+  platform)
+    admin_password=${SECRET_MANAGEMENT_ADMIN_DB_PASSWORD:?platform admin password required}
+    serving_password=${SECRET_MANAGEMENT_PLATFORM_SERVING_DB_PASSWORD:?platform serving password required}
+    runtime_password=${SECRET_MANAGEMENT_PLATFORM_RUNTIME_DB_PASSWORD:?platform runtime password required}
+    ;;
+  tenant)
+    # The grants in SecretManagementPostgresHardening reference the admin role.
+    # It is an inert grantee here. No platform password is present on this server.
+    admin_password=''
+    serving_password=${SECRET_MANAGEMENT_TENANT_DB_PASSWORD:?tenant serving password required}
+    runtime_password=${SECRET_MANAGEMENT_TENANT_RUNTIME_DB_PASSWORD:?tenant runtime password required}
+    ;;
+  *) echo "Expected a dedicated platform or tenant PostgreSQL server" >&2; exit 1 ;;
+esac
 
-psql \
-  --set=ON_ERROR_STOP=1 \
-  --set=admin_password="${SECRET_MANAGEMENT_ADMIN_DB_PASSWORD}" \
-  --set=tenant_password="${SECRET_MANAGEMENT_TENANT_DB_PASSWORD}" \
-  --set=runtime_password="${SECRET_MANAGEMENT_RUNTIME_DB_PASSWORD}" \
-  --username "${POSTGRES_USER}" \
-  --dbname "${POSTGRES_DB}" <<'SQL'
+psql --set=ON_ERROR_STOP=1 \
+  --set=scope="$scope" \
+  --set=admin_password="$admin_password" \
+  --set=serving_password="$serving_password" \
+  --set=runtime_password="$runtime_password" \
+  --username "${POSTGRES_USER}" --dbname "${POSTGRES_DB}" <<'SQL'
 BEGIN;
 SELECT pg_advisory_xact_lock(755624362, 20250802);
-SELECT format(
-  'CREATE ROLE secret_management_admin LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOBYPASSRLS PASSWORD %L',
-  :'admin_password'
-)
-WHERE NOT EXISTS (
-  SELECT 1 FROM pg_catalog.pg_roles WHERE rolname = 'secret_management_admin'
-)
+DO $$
+BEGIN
+  IF EXISTS (SELECT FROM pg_database WHERE datname IN ('platform','tenant') AND datname <> current_database()) THEN
+    RAISE EXCEPTION 'platform and tenant must have independent PostgreSQL role catalogs';
+  END IF;
+END $$;
+REVOKE CONNECT ON DATABASE :"DBNAME" FROM PUBLIC;
+REVOKE CREATE ON SCHEMA public FROM PUBLIC;
+SELECT format('CREATE ROLE %I NOLOGIN', role_name)
+FROM (VALUES ('secret_management_admin'), ('secret_management_tenant_serving'),
+             ('secret_management_runtime')) AS roles(role_name)
+WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname = role_name)
 \gexec
 
-SELECT format(
-  'CREATE ROLE secret_management_tenant_serving LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOBYPASSRLS PASSWORD %L',
-  :'tenant_password'
-)
-WHERE NOT EXISTS (
-  SELECT 1 FROM pg_catalog.pg_roles WHERE rolname = 'secret_management_tenant_serving'
-)
-\gexec
-
-SELECT format(
-  'CREATE ROLE secret_management_runtime LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOBYPASSRLS PASSWORD %L',
-  :'runtime_password'
-)
-WHERE NOT EXISTS (
-  SELECT 1 FROM pg_catalog.pg_roles WHERE rolname = 'secret_management_runtime'
-)
-\gexec
-
+SELECT :'scope' = 'platform' AS platform_server \gset
+\if :platform_server
 ALTER ROLE secret_management_admin
-  WITH LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOBYPASSRLS
-  PASSWORD :'admin_password';
+  WITH LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOBYPASSRLS PASSWORD :'admin_password';
+GRANT CONNECT ON DATABASE :"DBNAME" TO secret_management_admin;
+GRANT USAGE ON SCHEMA public TO secret_management_admin;
+\else
+ALTER ROLE secret_management_admin NOLOGIN PASSWORD NULL;
+REVOKE CONNECT ON DATABASE :"DBNAME" FROM secret_management_admin;
+\endif
 ALTER ROLE secret_management_tenant_serving
-  WITH LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOBYPASSRLS
-  PASSWORD :'tenant_password';
+  WITH LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOBYPASSRLS PASSWORD :'serving_password';
 ALTER ROLE secret_management_runtime
-  WITH LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOBYPASSRLS
-  PASSWORD :'runtime_password';
-
--- The secret-management repositories use unqualified table names. Set the
--- role search path explicitly so a fresh database and an upgraded database
--- resolve those tables in public instead of inheriting an empty role path.
+  WITH LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOBYPASSRLS PASSWORD :'runtime_password';
 ALTER ROLE secret_management_admin SET search_path TO public;
 ALTER ROLE secret_management_tenant_serving SET search_path TO public;
 ALTER ROLE secret_management_runtime SET search_path TO public;
-
-GRANT CONNECT ON DATABASE :"DBNAME"
-  TO secret_management_admin, secret_management_tenant_serving, secret_management_runtime;
-GRANT USAGE ON SCHEMA public
-  TO secret_management_admin, secret_management_tenant_serving, secret_management_runtime;
+GRANT CONNECT ON DATABASE :"DBNAME" TO secret_management_tenant_serving, secret_management_runtime;
+GRANT USAGE ON SCHEMA public TO secret_management_tenant_serving, secret_management_runtime;
 COMMIT;
 SQL
 
-# This script is both the initdb.d provisioner and the healthcheck, and Docker runs those as
-# different users: initdb.d as postgres, the healthcheck as root. With no start_period the
-# healthcheck fires while initdb is still running, so root can create the marker in the window
-# between this script's own `[ -f "$marker" ]` check and this line. Truncating a root-owned marker
-# then fails as postgres and, under `set -e`, aborts initdb and the container.
-#
-# Creating it only when absent is safe because the work above is idempotent: the roles are altered
-# inside a transaction guarded by an advisory lock, so whichever user got there first has already
-# completed the same provisioning.
-if [ ! -f "$marker" ]; then
-  : > "$marker" 2>/dev/null || true
-fi
+[ -f "$marker" ] || : > "$marker"

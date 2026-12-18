@@ -29,6 +29,7 @@ The PostgreSQL roles have fixed names:
   must not have `BYPASSRLS`.
 - `secret_management_tenant_serving` is subject to row-level security. It must
   not be a superuser and must not have `BYPASSRLS`.
+- `secret_management_runtime` accesses the permit replay ledger.
 
 The named `secret-management-migrator` route reuses the existing platform
 database owner only during startup. It runs the greenfield legacy-state guard,
@@ -36,18 +37,36 @@ removes empty obsolete objects, applies SQLDelight migrations and hardening,
 then grants the exact runtime privileges. HTTP request handling never uses that
 route.
 
-Docker Compose creates these roles on a fresh bundled platform database from
-`compose/postgres-init/10-secret-management-roles.sh`. Set
-`EDK_SECRET_MANAGEMENT_ADMIN_DB_PASSWORD`,
-`EDK_SECRET_MANAGEMENT_TENANT_DB_PASSWORD`, and
-`EDK_SECRET_MANAGEMENT_RUNTIME_DB_PASSWORD` to distinct strong values.
+### Database credentials
 
-For Helm or an externally managed database, create the roles before starting
-the platform and store their passwords in the Kubernetes Secret selected by
-`database.secretManagement.existingSecret`. The default keys are
-`admin-password`, `tenant-password`, and `runtime-password`. Grant all three roles `USAGE` on the target
-schema; do not grant `CREATE`, ownership, role membership, superuser, or
-`BYPASSRLS`.
+Use independent PostgreSQL servers for the two role catalogs. Generate a
+different password for every login in this table. Block network access from
+tenant workloads to the platform server. The fixed names are used by EDK
+grants and row-level policies.
+
+| PostgreSQL role | Platform Secret key | Tenant Secret key |
+| --- | --- | --- |
+| `secret_management_admin` | `admin-password` | Create as `NOLOGIN` for the grant statements |
+| `secret_management_tenant_serving` | `platform-serving-password` | `tenant-password` |
+| `secret_management_runtime` | `platform-runtime-password` | `tenant-runtime-password` |
+
+Helm reads the keys from `database.secretManagement.existingSecret`. Provision
+each login with `CONNECT` to its database and `USAGE` on its schema. Use
+`NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOBYPASSRLS`. Reserve
+ownership and schema creation for provisioning.
+
+For satellite data access, create a separate tenant login and store its
+`runtime-username` and `runtime-password` in `database.tenant.runtimeSecret`.
+The platform provisioner owns the tenant tables. Grant the runtime schema
+usage, DML on workload tables, access to their sequences, and read-only access
+to `_schema_version`. Leave protected secret tables to the dedicated pools.
+Apply these grants whenever the provisioner creates a tenant schema or table.
+
+The bundled Compose scripts in `compose/postgres-init` implement this on fresh
+servers. Run `scripts/generate-compose-secrets.mjs` to fill the separate
+passwords. The tenant script uses a PostgreSQL event trigger installed by the
+bootstrap superuser. On a managed server without event triggers, apply the
+equivalent grants as part of your provisioning process before workloads start.
 
 ## Storage tiers
 

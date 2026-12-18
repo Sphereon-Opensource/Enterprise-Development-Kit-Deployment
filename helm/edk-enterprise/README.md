@@ -16,6 +16,30 @@ process, while retaining the same database, licence, origin, tenant, and email
 value names. The two admin-console personas remain separate web deployments in
 both modes.
 
+### SPIFFE and verifier HA acceptance
+
+Set `grpc.authMode=spiffe`, `spiffe.enabled=true` and the installation's
+`spiffe.trustDomain` on a distributed release. Provide a SPIRE agent socket
+through the configured mount, a platform-only Secret with `signing-key.pem`,
+and a ConfigMap with the matching public `jwks.json`. Set their names in
+`spiffe.stsSigningKeySecret` and `spiffe.stsPublicJwksConfigMap`. The built-in
+bootstrap grants cover `platform.config.get`. Review the required command,
+tenant and audience grants before configuring `spiffe.stsBindings`.
+
+Workload registration is external by default. If the SPIRE controller manager
+and its ClusterSPIFFEID CRD are installed, the cluster administrator can set
+`spiffe.clusterSpiffeId.enabled=true` to manage registrations with this release.
+Each enabled backend receives a registration bound to the release namespace,
+pod selector and dedicated ServiceAccount. Use one registration owner and
+check the controller's reconciliation status before running acceptance.
+
+Pin both issuer and verifier with the same approved `sha256:` digest in
+`global.imageDigests.edk-credentials`. The corresponding pin for DID and blob
+is `global.imageDigests.service-data`. Apply `examples/verifier-ha-values.yaml`
+only for acceptance with the deployment's own values. Check that the verifier
+pods use the expected image ID, start on different nodes and become ready.
+Validate cross-replica delivery and recovery before enabling production scaling.
+
 These workload names are deployment components, not public service hosts. The
 customer-facing contract is the Gateway route table: `platform.<baseDomain>`
 for the operator/platform plane and `<tenant>.<baseDomain>` for tenant protocol
@@ -235,7 +259,8 @@ fails chart render.
 | `database.enabled` | `true` | Enables database environment wiring. |
 | `database.platform.existingSecret` | `edk-platform-postgres` | Secret with credentials for the control-plane (platform) database. |
 | `database.secretManagement.existingSecret` | `edk-secret-management-database` | Secret with distinct passwords for the fixed non-superuser secret-management admin, tenant-serving, and narrow replay-ledger runtime roles. Schema migration uses the platform database owner from `database.platform.existingSecret` only during startup. |
-| `database.tenant.existingSecret` | `edk-tenant-postgres` | Secret with credentials for the tenant workload database. |
+| `database.tenant.existingSecret` | `edk-tenant-postgres` | Tenant owner credentials for the platform provisioner. |
+| `database.tenant.runtimeSecret` | `edk-tenant-runtime-postgres` | Satellite login with `runtime-username` and `runtime-password`. See [database credentials](../../docs/secret-management.md#database-credentials) for required grants and separate platform and tenant passwords. |
 | `secretManagement.bootstrap.kek.mode` | `SOFTWARE_KMS` | Self-contained baseline backed by the persisted platform software KMS. External providers are configured explicitly and are not startup dependencies. |
 | `secretManagement.bootstrap.kek.identity` | `secret-management-bootstrap-kek` | Server-owned software-KMS binding name; it is not a physical path or public API field. |
 | `secretManagement.bootstrap.kek.kmsProviderId` | `software` | Persisted platform software KMS provider that owns the bootstrap key. |

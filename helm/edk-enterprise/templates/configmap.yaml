@@ -87,7 +87,7 @@ data:
       # delegation channel, whose authority decides from the subject's roles.
       sts:
         provisioning-client-id: platform-operator-cli
-      {{- if and .Values.serviceIdentity.internalClientExistingSecret (index .Values.services "tenant-kms").enabled }}
+      {{- if and (or .Values.serviceIdentity.internalClientExistingSecret (eq (include "edk-enterprise.serviceIdentity.skipStatic" (dict "root" $ "role" "platform")) "true")) (index .Values.services "tenant-kms").enabled }}
       service-identity:
         # The platform uses its own tenant-bound client (platform-service) registered during
         # onboarding for every outgoing service call: routed customer KEK commands to tenant-KMS.
@@ -98,7 +98,9 @@ data:
         token-endpoint-source: configured
         active-as-client-role: platform
         client-id: {{ index .Values.serviceIdentity.clientIds "platform" | quote }}
+        {{- if not (eq (include "edk-enterprise.serviceIdentity.skipStatic" (dict "root" $ "role" "platform")) "true") }}
         client-secret: {{ include "edk-enterprise.serviceIdentity.clientSecretEnvInterpolation" "platform" }}
+        {{- end }}
         tenant-bound-client-id: true
         audience: {{ include "edk-enterprise.serviceAudience" (dict "root" . "name" "platform") | quote }}
         # Routed KMS commands address the tenant-KMS service and the DID-signing key read addresses
@@ -362,9 +364,16 @@ data:
           token-format: JWT
           scopes-supported: "openid,profile,email"
           grant-types-enabled: "authorization_code,urn:ietf:params:oauth:grant-type:pre-authorized_code,client_credentials,refresh_token,urn:ietf:params:oauth:grant-type:token-exchange"
-          {{- if .Values.serviceIdentity.internalClientExistingSecret }}
+          {{- $staticClients := dict }}
+          {{- range $role := list "platform" "tenant-kms" "tenant-as" "issuer" "did" "blob" "verifier" "wallet-unit" "wallet-interaction" "wallet-onboarding" "workflow" "portal" "inbox" }}
+          {{- $ctx := dict "root" $ "role" $role }}
+          {{- if and (ne (include "edk-enterprise.serviceIdentity.skipStatic" $ctx) "true") (or (has $role (list "platform" "tenant-kms" "tenant-as")) (eq (include "edk-enterprise.serviceIdentity.roleNeedsClientSecret" $ctx) "true")) }}
+          {{- $_ := set $staticClients $role true }}
+          {{- end }}
+          {{- end }}
+          {{- if and .Values.serviceIdentity.internalClientExistingSecret $staticClients }}
           internal-clients:
-            {{- if (index .Values.services "issuer").enabled }}
+            {{- if index $staticClients "issuer" }}
             issuer:
               client-id: {{ index .Values.serviceIdentity.clientIds "issuer" | quote }}
               client-secret: {{ include "edk-enterprise.serviceIdentity.clientSecretEnvInterpolation" "issuer" }}
@@ -377,6 +386,7 @@ data:
                 audiences: {{ include "edk-enterprise.serviceAudience" (dict "root" . "name" "platform") | quote }}
               {{- end }}
             {{- end }}
+            {{- if index $staticClients "platform" }}
             platform:
               client-id: {{ index .Values.serviceIdentity.clientIds "platform" | quote }}
               client-secret: {{ include "edk-enterprise.serviceIdentity.clientSecretEnvInterpolation" "platform" }}
@@ -389,6 +399,8 @@ data:
                 mode: secret-bootstrap
                 audiences: {{ include "edk-enterprise.serviceAudience" (dict "root" . "name" "platform") | quote }}
                 self: "true"
+            {{- end }}
+            {{- if index $staticClients "tenant-kms" }}
             kms:
               client-id: {{ index .Values.serviceIdentity.clientIds "tenant-kms" | quote }}
               client-secret: {{ include "edk-enterprise.serviceIdentity.clientSecretEnvInterpolation" "tenant-kms" }}
@@ -403,7 +415,8 @@ data:
                 # token may target the platform tenant it is itself registered in.
                 self: "true"
               {{- end }}
-            {{- if (index .Values.services "did").enabled }}
+            {{- end }}
+            {{- if index $staticClients "did" }}
             did:
               client-id: {{ index .Values.serviceIdentity.clientIds "did" | quote }}
               client-secret: {{ include "edk-enterprise.serviceIdentity.clientSecretEnvInterpolation" "did" }}
@@ -416,7 +429,7 @@ data:
                 audiences: {{ include "edk-enterprise.serviceAudience" (dict "root" . "name" "platform") | quote }}
               {{- end }}
             {{- end }}
-            {{- if (index .Values.services "blob").enabled }}
+            {{- if index $staticClients "blob" }}
             blob:
               client-id: {{ index .Values.serviceIdentity.clientIds "blob" | quote }}
               client-secret: {{ include "edk-enterprise.serviceIdentity.clientSecretEnvInterpolation" "blob" }}
@@ -429,7 +442,7 @@ data:
                 audiences: {{ include "edk-enterprise.serviceAudience" (dict "root" . "name" "platform") | quote }}
               {{- end }}
             {{- end }}
-            {{- if (index .Values.services "verifier").enabled }}
+            {{- if index $staticClients "verifier" }}
             verifier:
               client-id: {{ index .Values.serviceIdentity.clientIds "verifier" | quote }}
               client-secret: {{ include "edk-enterprise.serviceIdentity.clientSecretEnvInterpolation" "verifier" }}
@@ -442,6 +455,7 @@ data:
                 audiences: "{{ include "edk-enterprise.serviceAudience" (dict "root" . "name" "platform") }}{{ if (index .Values.services "issuer").enabled }},{{ include "edk-enterprise.serviceAudience" (dict "root" . "name" "issuer") }}{{ end }}"
               {{- end }}
             {{- end }}
+            {{- if index $staticClients "tenant-as" }}
             tenantas:
               client-id: {{ index .Values.serviceIdentity.clientIds "tenant-as" | quote }}
               client-secret: {{ include "edk-enterprise.serviceIdentity.clientSecretEnvInterpolation" "tenant-as" }}
@@ -453,7 +467,8 @@ data:
                 mode: secret-bootstrap
                 audiences: "{{ include "edk-enterprise.serviceAudience" (dict "root" . "name" "platform") }}{{ if (index .Values.services "issuer").enabled }},{{ include "edk-enterprise.serviceAudience" (dict "root" . "name" "issuer") }}{{ end }}{{ if (index .Values.services "verifier").enabled }},{{ include "edk-enterprise.serviceAudience" (dict "root" . "name" "verifier") }}{{ end }}"
               {{- end }}
-            {{- if (index .Values.services "wallet-unit").enabled }}
+            {{- end }}
+            {{- if index $staticClients "wallet-unit" }}
             wallet-unit:
               client-id: {{ index .Values.serviceIdentity.clientIds "wallet-unit" | quote }}
               client-secret: {{ include "edk-enterprise.serviceIdentity.clientSecretEnvInterpolation" "wallet-unit" }}
@@ -466,7 +481,7 @@ data:
                 audiences: {{ include "edk-enterprise.serviceAudience" (dict "root" . "name" "platform") | quote }}
               {{- end }}
             {{- end }}
-            {{- if (index .Values.services "wallet-interaction").enabled }}
+            {{- if index $staticClients "wallet-interaction" }}
             wallet-interaction:
               client-id: {{ index .Values.serviceIdentity.clientIds "wallet-interaction" | quote }}
               client-secret: {{ include "edk-enterprise.serviceIdentity.clientSecretEnvInterpolation" "wallet-interaction" }}
@@ -479,7 +494,7 @@ data:
                 audiences: {{ include "edk-enterprise.serviceAudience" (dict "root" . "name" "platform") | quote }}
               {{- end }}
             {{- end }}
-            {{- if (eq (include "edk-enterprise.walletOnboardingEnabled" .) "true") }}
+            {{- if index $staticClients "wallet-onboarding" }}
             wallet-onboarding:
               client-id: {{ index .Values.serviceIdentity.clientIds "wallet-onboarding" | quote }}
               client-secret: {{ include "edk-enterprise.serviceIdentity.clientSecretEnvInterpolation" "wallet-onboarding" }}
@@ -494,7 +509,7 @@ data:
             {{- end }}
             {{- /* Optional journey workloads deployed beside this release (integrations.workflow|portal|inbox). */}}
             {{- range $role := list "workflow" "portal" "inbox" }}
-            {{- if (index $.Values.integrations $role).enabled }}
+            {{- if index $staticClients $role }}
             {{ $role }}:
               client-id: {{ index $.Values.serviceIdentity.clientIds $role | quote }}
               client-secret: {{ include "edk-enterprise.serviceIdentity.clientSecretEnvInterpolation" $role }}
@@ -664,7 +679,7 @@ data:
           {{- if (eq (include "edk-enterprise.walletOnboardingEnabled" .) "true") }}
           "[{{ index .Values.serviceIdentity.serviceIds "wallet-onboarding" }}]": {{ index .Values.serviceIdentity.clientIds "wallet-onboarding" | quote }}
           {{- end }}
-    {{- if and .Values.serviceIdentity.internalClientExistingSecret (or (index .Values.services "tenant-kms").enabled (index .Values.services "tenant-as").enabled) }}
+    {{- if and (or .Values.serviceIdentity.internalClientExistingSecret (eq (include "edk-enterprise.serviceIdentity.skipStatic" (dict "root" $ "role" "platform")) "true")) (or (index .Values.services "tenant-kms").enabled (index .Values.services "tenant-as").enabled) }}
     transport:
       routing:
         modules:
@@ -978,7 +993,7 @@ data:
         # externally provisioned keys leaves it unset and registration fails closed instead.
         signing-key:
           auto-generate: true
-        {{- if .Values.serviceIdentity.internalClientExistingSecret }}
+        {{- if or .Values.serviceIdentity.internalClientExistingSecret (eq (include "edk-enterprise.serviceIdentity.skipStatic" (dict "root" $ "role" "platform")) "true") }}
         internal-clients:
           additional:
             # The platform's own outgoing identity, registered per tenant like the built-in roles.

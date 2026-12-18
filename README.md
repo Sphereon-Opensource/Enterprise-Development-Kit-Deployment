@@ -379,12 +379,15 @@ database:
     existingSecret: edk-secret-management-database
     adminPasswordKey: admin-password
     tenantPasswordKey: tenant-password
-    runtimePasswordKey: runtime-password
+    platformServingPasswordKey: platform-serving-password
+    platformRuntimePasswordKey: platform-runtime-password
+    tenantRuntimePasswordKey: tenant-runtime-password
   tenant:
     host: tenant-postgres.example.net
     port: 5432
     name: edk_tenant
     existingSecret: edk-tenant-postgres
+    runtimeSecret: edk-tenant-runtime-postgres
     usernameKey: username
     passwordKey: password
     isolation: schema
@@ -487,17 +490,11 @@ under `helm/edk-enterprise/examples/` instead of creating this TLS Secret.
 
 ### 3. Prepare both databases and their Secrets
 
-Create separate platform and tenant databases before installing the chart. The
-chart uses each database owner for deployment-time migrations. It never creates
-the PostgreSQL servers or databases.
-
-Create the fixed login roles `secret_management_admin` and
-`secret_management_tenant_serving` in both PostgreSQL databases. The platform
-service uses them in the platform database, and satellite services use them in
-the tenant database. Both roles must be `NOSUPERUSER`, `NOCREATEDB`,
-`NOCREATEROLE`, `NOINHERIT`, and `NOBYPASSRLS`. Grant `CONNECT` on the relevant
-database and `USAGE` on the target schema. Do not grant schema ownership,
-`CREATE`, role membership, superuser, or `BYPASSRLS`.
+Use separate PostgreSQL servers with independent role catalogs. Limit platform
+access to the platform service. The chart expects existing servers, databases
+and credentials. Reserve tenant ownership for the platform provisioner and
+grant the tenant runtime only the data privileges described in
+[secret management](docs/secret-management.md#database-credentials).
 
 Create the credential Secrets with independent values:
 
@@ -510,15 +507,20 @@ kubectl -n edk create secret generic edk-tenant-postgres \
   --from-literal=username='<tenant-owner>' \
   --from-literal=password='<tenant-owner-password>'
 
+kubectl -n edk create secret generic edk-tenant-runtime-postgres \
+  --from-literal=runtime-username=edk_tenant_runtime \
+  --from-literal=runtime-password='<tenant-workload-password>'
+
 kubectl -n edk create secret generic edk-secret-management-database \
-  --from-literal=admin-password='<secret-management-admin-password>' \
-  --from-literal=tenant-password='<secret-management-tenant-password>' \
-  --from-literal=runtime-password='<secret-management-runtime-password>'
+  --from-literal=admin-password='<platform-admin-password>' \
+  --from-literal=platform-serving-password='<platform-serving-password>' \
+  --from-literal=platform-runtime-password='<platform-runtime-password>' \
+  --from-literal=tenant-password='<tenant-serving-password>' \
+  --from-literal=tenant-runtime-password='<tenant-runtime-password>'
 ```
 
-The two passwords in `edk-secret-management-database` must match the fixed role
-passwords in both databases. See
-[secret management](docs/secret-management.md) for the runtime trust boundary.
+If wallet onboarding is enabled, include a separate `onboarding-admin-password`
+key for that workload in the same Secret.
 
 ### 4. Prepare runtime, issuer pipeline and federation session Secrets
 

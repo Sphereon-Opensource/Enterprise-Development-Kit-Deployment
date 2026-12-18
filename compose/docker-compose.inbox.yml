@@ -40,10 +40,10 @@ services:
       EDK_INTERNAL_CLIENT_SECRET: ${EDK_INTERNAL_CLIENT_SECRET_INBOX:?Set the Inbox client secret}
       EDK_TENANT_DB_HOST: tenant-postgres
       EDK_TENANT_DB_NAME: ${EDK_TENANT_DB_NAME:-tenant}
-      EDK_DB_USERNAME: ${EDK_TENANT_DB_USERNAME:-edk_tenant}
-      EDK_DB_PASSWORD: ${EDK_TENANT_DB_PASSWORD:?Run scripts/generate-compose-secrets.mjs}
+      EDK_DB_USERNAME: ${EDK_TENANT_RUNTIME_DB_USERNAME:-edk_tenant_runtime}
+      EDK_DB_PASSWORD: ${EDK_TENANT_RUNTIME_DB_PASSWORD:?Run scripts/generate-compose-secrets.mjs}
       EDK_SECRET_MANAGEMENT_TENANT_DB_PASSWORD: ${EDK_SECRET_MANAGEMENT_TENANT_DB_PASSWORD:?Run scripts/generate-compose-secrets.mjs}
-      EDK_SECRET_MANAGEMENT_RUNTIME_DB_PASSWORD: ${EDK_SECRET_MANAGEMENT_RUNTIME_DB_PASSWORD:?Run scripts/generate-compose-secrets.mjs}
+      EDK_SECRET_MANAGEMENT_RUNTIME_DB_PASSWORD: ${EDK_SECRET_MANAGEMENT_TENANT_RUNTIME_DB_PASSWORD:?Run scripts/generate-compose-secrets.mjs}
       GRPC_AUTH_MODE: service-jwt
       TRANSPORT_AUTH_EXPECTED_AUDIENCE: enterprise-inbox
       CALENDAR_COMMAND_ENDPOINT: grpc://enterprise-platform:9090

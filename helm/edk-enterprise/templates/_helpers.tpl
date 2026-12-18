@@ -232,10 +232,26 @@ Requires dict root + role; fails when the integration is enabled without the Ser
 {{- end -}}
 {{- end -}}
 
+{{/* Match the bootstrap provisioner's exact client IDs. A customer override is
+     still a static OAuth client even when it occupies a first-party role. */}}
+{{- define "edk-enterprise.serviceIdentity.skipStatic" -}}
+{{- $spiffe := default dict .root.Values.spiffe -}}
+{{- $skip := true -}}
+{{- if hasKey $spiffe "skipStaticFirstPartySecrets" -}}
+{{- $skip = $spiffe.skipStaticFirstPartySecrets -}}
+{{- end -}}
+{{- $covered := list "platform-service" "kms-service" "tenant-as-service" "did-service" "blob-service" "issuer-service" "verifier-service" "inbox-service" "wallet-unit-service" "wallet-interaction-service" "wallet-onboarding-service" "business-wallet-service" -}}
+{{- if and $skip (eq (include "edk-enterprise.spiffeActive" .root) "true") (eq (include "edk-enterprise.topologyMode" .root) "distributed") (has (index .root.Values.serviceIdentity.clientIds .role) $covered) -}}
+true
+{{- else -}}false{{- end -}}
+{{- end -}}
+
 {{- define "edk-enterprise.serviceIdentity.roleNeedsClientSecret" -}}
 {{- $catalog := include "edk-enterprise.serviceIdentity.catalogYaml" .root | fromYaml -}}
 {{- $row := index $catalog.roles .role -}}
-{{- if and $row $row.clientId -}}
+{{- if eq (include "edk-enterprise.serviceIdentity.skipStatic" .) "true" -}}
+false
+{{- else if and $row $row.clientId -}}
 {{- if eq $row.kind "satellite" -}}
 {{- if eq .role "wallet-onboarding" -}}
 {{- if eq (include "edk-enterprise.walletOnboardingEnabled" .root) "true" }}true{{ else }}false{{ end -}}
@@ -326,6 +342,24 @@ webauthn:
   backup-state-policy: allow-any
   challenge-ttl-seconds: 300
   level3-prf-enabled: false
+{{- end -}}
+
+{{/* DID hosting and resolution are GET operations. Allow header requests and
+CORS preflight separately. DID management remains on its own API prefix. */}}
+{{- define "edk-enterprise.gateway.pathMatches" -}}
+{{- $path := . -}}
+{{- if has $path (list "/.well-known/did.json" "/1.0/identifiers") -}}
+{{- range $method := list "GET" "HEAD" "OPTIONS" }}
+- path:
+    type: {{ if eq $path "/.well-known/did.json" }}Exact{{ else }}PathPrefix{{ end }}
+    value: {{ $path | quote }}
+  method: {{ $method }}
+{{- end }}
+{{- else }}
+- path:
+    type: PathPrefix
+    value: {{ $path | quote }}
+{{- end }}
 {{- end -}}
 
 {{/*
@@ -483,8 +517,6 @@ Unclassified paths (e.g. /api/kms/v1, /api/commands, /internal/*, /introspect) a
 - /setup
 - /setup-license
 - /onboarding
-- /health
-- /ready
 {{- end -}}
 
 {{/*
@@ -577,8 +609,6 @@ Replaces the former catch-all / route so unclassified paths (e.g. /api/kms/v1, /
 - /federation_registration
 - /federation_enrollment
 - /oidfed/entities/
-- /health
-- /ready
 {{- end -}}
 
 {{- define "edk-enterprise.serviceAccountName" -}}
@@ -718,7 +748,16 @@ global.imageRegistry.
 {{- fail (printf "global.walletImageRegistry must not point at the EDK registry (got %q). Wallet images are not distributed through edk-docker; set it to the registry that holds them." $registry) -}}
 {{- end -}}
 {{- end -}}
+{{- $digests := $root.Values.global.imageDigests | default dict -}}
+{{- if hasKey $digests $svc.image -}}
+{{- $digest := toString (index $digests $svc.image) -}}
+{{- if not (regexMatch "^sha256:[a-f0-9]{64}$" $digest) -}}
+{{- fail (printf "global.imageDigests.%s must be a sha256 digest with 64 lowercase hex characters" $svc.image) -}}
+{{- end -}}
+{{- printf "%s/%s@%s" $registry $svc.image $digest -}}
+{{- else -}}
 {{- printf "%s/%s:%s" $registry $svc.image $tag -}}
+{{- end -}}
 {{- end -}}
 
 {{/*
@@ -771,6 +810,9 @@ may use `latest`, but only with an Always pull policy.
 {{- end -}}
 {{- end -}}
 {{- if or (eq $mode "spiffe") $spiffeEnabled -}}
+{{- if ne (include "edk-enterprise.topologyMode" .) "distributed" -}}
+{{- fail "SPIFFE requires topology.mode=distributed because the monolith has no per-role workloads" -}}
+{{- end -}}
 {{- $trustDomain := trim (toString (default "" $spiffe.trustDomain)) -}}
 {{- $socketPath := trim (toString (default "" $spiffe.workloadApiSocketPath)) -}}
 {{- if eq $trustDomain "" -}}
@@ -934,13 +976,15 @@ east-west Authorization headers or software-keystore access.
 {{- if hasKey .Values.serviceIdentity "internalClientSecretKey" -}}
 {{- fail "serviceIdentity.internalClientSecretKey is no longer supported. Set serviceIdentity.clientSecretKeys.<role> to a distinct Kubernetes Secret key for each satellite client." -}}
 {{- end -}}
-{{- if and $satelliteEnabled (eq $identitySecret "") -}}
-{{- fail "serviceIdentity.internalClientExistingSecret is required when an EDK satellite service is enabled. Create a Kubernetes Secret (for example edk-runtime-secrets) containing the distinct keys in serviceIdentity.clientSecretKeys, then reference that Secret by name." -}}
-{{- end -}}
 {{- $catalog := include "edk-enterprise.serviceIdentity.catalogYaml" . | fromYaml -}}
 {{- $usedSecretKeys := dict -}}
 {{- range $role, $row := $catalog.roles -}}
-{{- if eq (include "edk-enterprise.serviceIdentity.roleNeedsClientSecret" (dict "root" $ "role" $role)) "true" -}}
+{{- $ctx := dict "root" $ "role" $role -}}
+{{- $needsSecret := eq (include "edk-enterprise.serviceIdentity.roleNeedsClientSecret" $ctx) "true" -}}
+{{- if and $satelliteEnabled (eq $identitySecret "") (or $needsSecret (and (eq $role "platform") (ne (include "edk-enterprise.serviceIdentity.skipStatic" $ctx) "true"))) -}}
+{{- fail (printf "serviceIdentity.internalClientExistingSecret is required for the %s client. Create a Secret containing the distinct keys in serviceIdentity.clientSecretKeys." $role) -}}
+{{- end -}}
+{{- if $needsSecret -}}
 {{- $key := include "edk-enterprise.serviceIdentity.clientSecretKey" (dict "root" $ "role" $role) -}}
 {{- if hasKey $usedSecretKeys $key -}}
 {{- fail (printf "serviceIdentity.clientSecretKeys values must be distinct; %s and %s both use %s" (index $usedSecretKeys $key) $role $key) -}}
@@ -1235,3 +1279,19 @@ openapi:
 "profiles.default-cross-border-policy": "allow"
 "commands.default-required-aal": "aal1"
 {{- end -}}
+
+{{/* Issuer and verifier use platform semantic model elements and tenant AS invitations.
+     Scope both routes to the specific service, never to the entire module. */}}
+{{- define "edk-enterprise.credentialRoutingModules" -}}
+{{- range $module, $route := dict "model" (dict "service" "element" "target" "platform") "invitation" (dict "service" "service" "target" "tenant-as") }}
+{{ $module }}:
+  services:
+    {{ $route.service }}:
+      target: SERVER
+      transport: GRPC
+      endpoint: {{ printf "grpc://%s:%v" (include "edk-enterprise.serviceName" (dict "root" $ "name" $route.target)) $.Values.grpc.port | quote }}
+      serviceTokenAudience: {{ include "edk-enterprise.serviceAudience" (dict "root" $ "name" $route.target) | quote }}
+      preferServiceTokenOverSessionBearer: true
+      timeoutMs: 15000
+{{- end }}
+{{- end }}

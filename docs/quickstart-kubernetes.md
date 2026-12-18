@@ -227,27 +227,11 @@ names above may all be renamed in your values overlay as long as
 `serviceIdentity.clientSecretKeys` and `federationSessionEncryption.key` point
 at the keys you chose.
 
-### Secret-management database role
+### Secret-management database roles
 
-RC4 adds a `runtime-password` key to the secret-management database Secret and
-requires the `secret_management_runtime` PostgreSQL role in both the platform
-database and the tenant database. The database init script that creates this
-role only runs against an empty data directory, so an existing installation
-must create the role by hand before upgrading, in both databases, as the
-bootstrap superuser:
-
-```sql
-CREATE ROLE secret_management_runtime LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOBYPASSRLS PASSWORD '<runtime-password>';
-GRANT CONNECT ON DATABASE <db> TO secret_management_runtime;
-GRANT USAGE ON SCHEMA public TO secret_management_runtime;
-```
-
-Use the same generated password on both databases and store it under the
-`runtime-password` key of the Secret referenced by
-`database.secretManagement.existingSecret`, alongside the existing
-`admin-password` and `tenant-password` keys. Grant all three roles `USAGE` on
-the target schema only; do not grant `CREATE`, ownership, role membership,
-superuser, or `BYPASSRLS`.
+Provision separate platform and tenant PostgreSQL servers and assign each of
+the fixed role names a different password per server. See the
+[database credentials](secret-management.md#database-credentials) table.
 
 ### Secret-authority public keys
 
@@ -310,43 +294,12 @@ Reference the pull secret from your values with `global.imagePullSecrets`.
 
 ## 2. Create the database credentials secrets
 
-The chart reads database usernames and passwords from existing Secrets named by
-`database.platform.existingSecret` and `database.tenant.existingSecret`. Create
-separate Secrets for the platform database and tenant workload database:
-
-```bash
-kubectl -n edk create secret generic edk-platform-postgres \
-  --from-literal=username=edk_platform \
-  --from-literal=password=<platform-db-password>
-
-kubectl -n edk create secret generic edk-tenant-postgres \
-  --from-literal=username=edk_tenant \
-  --from-literal=password=<tenant-db-password>
-
-kubectl -n edk create secret generic edk-secret-management-database \
-  --from-literal=admin-password=<secret-management-admin-password> \
-  --from-literal=tenant-password=<secret-management-tenant-password> \
-  --from-literal=runtime-password=<secret-management-runtime-password>
-```
-
-Before installing, provision fixed PostgreSQL login roles
-`secret_management_admin` and `secret_management_tenant_serving` in the
-platform database with the matching passwords. Both roles must be
-`NOSUPERUSER NOBYPASSRLS` and need `USAGE` on the target schema. Neither role
-may own or create schema objects. The platform database owner is used only by
-the deployment-time `secret-management-migrator` route; do not reuse it for
-either runtime pool. See
-[Secret management](secret-management.md) for the exact trust boundary.
-
-Point the chart at the control-plane database through
-`database.platform.host`, `database.platform.port`, and
-`database.platform.name`, and at the tenant workload database through
-`database.tenant.host`, `database.tenant.port`, and `database.tenant.name`.
-The two databases may live on the same PostgreSQL server only if they are
-separate database names with separate credentials. Do not reuse one database or
-one shared credential for both endpoints in an enterprise deployment.
-Tenant schemas are created inside the tenant workload database; they are not a
-replacement for the platform/tenant database split.
+Follow [Prepare both databases and their Secrets](../README.md#3-prepare-both-databases-and-their-secrets)
+to create the platform, tenant owner, tenant runtime and secret-management
+Secrets. Point `database.platform` and `database.tenant` at independent
+PostgreSQL servers. Tenant schemas live inside the tenant database. Each new
+schema needs the [runtime grants](secret-management.md#database-credentials)
+before any tenant workload can use it.
 
 ## 3. Create the runtime Secret
 

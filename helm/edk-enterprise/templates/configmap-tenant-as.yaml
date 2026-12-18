@@ -50,7 +50,7 @@ data:
           # it after prefixing persisted tenant/AS identities on the internal
           # JWKS bridge; the public issuer remains the JWT `iss` value.
           self-jwks-base-url: {{ printf "http://localhost:%v" ((index .Values.services "tenant-as").restPort) | quote }}
-    {{- if .Values.serviceIdentity.internalClientExistingSecret }}
+    {{- if or .Values.serviceIdentity.internalClientExistingSecret (eq (include "edk-enterprise.serviceIdentity.skipStatic" (dict "root" $ "role" "tenant-as")) "true") }}
     # The tenant AS reaches tenant-kms with a tenant-bound workload client.
     # Tokens are still minted at the platform AS to avoid the signing -> KMS ->
     # token-mint recursion, but the active customer AS selects the matching
@@ -61,7 +61,9 @@ data:
         token-endpoint-source: configured
         active-as-client-role: authorization-server
         client-id: {{ index .Values.serviceIdentity.clientIds "tenant-as" | quote }}
+        {{- if not (eq (include "edk-enterprise.serviceIdentity.skipStatic" (dict "root" $ "role" "tenant-as")) "true") }}
         client-secret: ${env:EDK_INTERNAL_CLIENT_SECRET}
+        {{- end }}
         tenant-bound-client-id: true
         audience: {{ include "edk-enterprise.serviceAudience" (dict "root" . "name" "platform") | quote }}
         # The hosted login page reads the tenant's brand assets from the blob service.
@@ -97,7 +99,7 @@ data:
           {{- end }}
           "[{{ index .Values.serviceIdentity.serviceIds "tenant-as" }}]": {{ index .Values.serviceIdentity.clientIds "tenant-as" | quote }}
     {{- /* Only registered when the issuer runs: the chart injects EDK_INTERNAL_CLIENT_SECRET_ISSUER only then. */}}
-    {{- if and .Values.serviceIdentity.internalClientExistingSecret (index .Values.services "issuer").enabled }}
+    {{- if and .Values.serviceIdentity.internalClientExistingSecret (index .Values.services "issuer").enabled (not (eq (include "edk-enterprise.serviceIdentity.skipStatic" (dict "root" $ "role" "issuer")) "true")) }}
     # Resource servers allowed full RFC 7662 introspection of tenant tokens. The
     # issuer validates wallet access tokens against this AS; without this
     # registration the introspection response withholds authorization_details

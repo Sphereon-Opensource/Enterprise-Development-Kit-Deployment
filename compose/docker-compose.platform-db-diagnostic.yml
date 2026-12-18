@@ -1,0 +1,13 @@
+# Explicit local diagnostics only. This opts OUT of platform DB network
+# isolation. Docker Desktop workloads can reach even loopback publications.
+# Run only the database in an isolated project with no tenant workloads.
+# Prefer docker compose exec platform-postgres for routine maintenance.
+# docker compose -p edk-db-diag -f docker-compose.yml -f docker-compose.platform-db-diagnostic.yml up -d platform-postgres
+services:
+  platform-postgres:
+    ports:
+      - "127.0.0.1:${EDK_PLATFORM_POSTGRES_HOST_PORT:-15432}:5432"
+
+networks:
+  platform-db-net:
+    internal: false

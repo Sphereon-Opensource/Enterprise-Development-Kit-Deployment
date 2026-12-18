@@ -12,6 +12,9 @@ global:
   # Pin the approved enterprise release tag in production. `latest` is rejected
   # in prod and requires imagePullPolicy=Always in non-production testing.
   imageTag: "0.26.0-SNAPSHOT"
+  # Optional repository-to-digest map. An edk-credentials pin applies to
+  # both verifier and issuer. A service-data pin applies to both blob and DID.
+  imageDigests: {}
   # IfNotPresent is appropriate for immutable/versioned tags. Use Always only
   # when deliberately testing the mutable `latest` tag outside production.
   imagePullPolicy: IfNotPresent
@@ -113,7 +116,13 @@ database:
   secretManagement:
     existingSecret: edk-secret-management-database
     adminPasswordKey: admin-password
+    # The serving and replay logins use the same fixed EDK names on separate
+    # PostgreSQL servers. Supply independent passwords for each server.
+    platformServingPasswordKey: platform-serving-password
     tenantPasswordKey: tenant-password
+    platformRuntimePasswordKey: platform-runtime-password
+    tenantRuntimePasswordKey: tenant-runtime-password
+    onboardingAdminPasswordKey: onboarding-admin-password
     runtimePasswordKey: runtime-password
   tenant:
     host: edk-tenant-postgres
@@ -122,6 +131,12 @@ database:
     existingSecret: edk-tenant-postgres
     usernameKey: username
     passwordKey: password
+    # Non-owner runtime credentials for tenant satellite workloads. The platform
+    # retains existingSecret/usernameKey/passwordKey strictly for tenant schema
+    # provisioning and migration.
+    runtimeSecret: edk-tenant-runtime-postgres
+    runtimeUsernameKey: runtime-username
+    runtimePasswordKey: runtime-password
     # Tenant workload isolation. The enterprise deployment uses one PostgreSQL
     # schema per tenant inside the tenant database.
     isolation: schema
@@ -364,12 +379,26 @@ spiffe:
   workloadApiSocketPath: /run/spire/sockets/agent.sock
   # Socket mount mode: "csi" (csi.spiffe.io) or "hostPath"
   socketMountMode: csi
+  # Opt in only with the SPIRE controller manager and its cluster-scoped CRD.
+  clusterSpiffeId:
+    enabled: false
   skipStaticFirstPartySecrets: true
+  helperImage: ghcr.io/spiffe/spiffe-helper:0.10.0
+  stsPort: 9443
+  stsUrl: ""
+  # Existing platform-only Secret containing the signing-key.pem key.
+  stsSigningKeySecret: ""
+  # Existing ConfigMap with only the corresponding public ES256 keys in jwks.json.
+  stsPublicJwksConfigMap: ""
+  stsSigningKeyPath: /run/secrets/spiffe-sts/signing-key.pem
+  stsBindings: ""
 
 # Horizontal scaling / HA guardrails. Unverified roles default to 1 replica and
 # fail closed if scaled above 1 unless explicitly cleared in verifiedHaRoles.
 availability:
   verifiedHaRoles: []
+  # Requires at least two eligible nodes and support for minDomains.
+  spreadAcrossNodes: false
 
 # Opt-in PodDisruptionBudget defaults for HA-verified distributed services.
 # Disabled by default and strictly gated on availability.verifiedHaRoles.

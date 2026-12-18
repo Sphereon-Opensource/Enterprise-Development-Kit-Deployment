@@ -12,6 +12,7 @@
 {{- $globalHpa := default dict .Values.hpa }}
 {{- range $name, $svc := .Values.services }}
 {{- if $svc.enabled }}
+{{- $skipClientSecret := eq (include "edk-enterprise.serviceIdentity.skipStatic" (dict "root" $ "role" $name)) "true" }}
 {{- $svcHpa := default dict $svc.hpa }}
 {{- $explicitSvcHpa := and (hasKey $svcHpa "enabled") (ne $svcHpa.enabled nil) }}
 {{- $hpaEnabled := $globalHpa.enabled | default false }}
@@ -49,8 +50,9 @@ spec:
   {{- if not $hpaActive }}
   replicas: {{ $svc.replicas }}
   {{- end }}
+  {{- $useRollingUpdate := and (not $isFrontend) (has $name $verifiedHaRoles) (ne $name "platform") }}
   {{- if not $isFrontend }}
-  {{- if and (has $name $verifiedHaRoles) (ne $name "platform") }}
+  {{- if $useRollingUpdate }}
   {{- /* HA-verified non-migrator services (such as verifier) support
          zero-downtime rolling upgrades without conflicting schema migrations. */}}
   strategy:
@@ -95,6 +97,16 @@ spec:
         edk.sphereon.com/tenant-kms-identity: "true"
         {{- end }}
     spec:
+      {{- if and $useRollingUpdate $availability.spreadAcrossNodes }}
+      topologySpreadConstraints:
+        - maxSkew: 1
+          minDomains: 2
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: DoNotSchedule
+          labelSelector:
+            matchLabels:
+              {{- include "edk-enterprise.selectorLabels" (dict "root" $ "name" $name) | nindent 14 }}
+      {{- end }}
       serviceAccountName: {{ include "edk-enterprise.roleServiceAccountName" (dict "root" $ "name" $name) }}
       automountServiceAccountToken: {{ include "edk-enterprise.roleAutomountServiceAccountToken" (dict "root" $ "name" $name) }}
       securityContext:
@@ -188,6 +200,11 @@ spec:
             {{- toYaml . | nindent 12 }}
           {{- end }}
           ports:
+            {{- if and $spiffeActive (eq $name "platform") }}
+            - name: private-sts
+              containerPort: {{ default 9443 $spiffe.stsPort }}
+              protocol: TCP
+            {{- end }}
             - name: rest
               containerPort: {{ $svc.restPort }}
               protocol: TCP
@@ -275,6 +292,31 @@ spec:
               value: {{ include "edk-enterprise.spiffeEndpointSocket" $ | quote }}
             - name: SPIFFE_TRUST_DOMAIN
               value: {{ trim (toString $spiffe.trustDomain) | quote }}
+            - name: SPIFFE_STS_JWKS_PATH
+              value: /etc/spiffe-sts/jwks.json
+            - name: SPIFFE_STS_ISSUER
+              value: {{ printf "spiffe://%s/ns/%s/role/platform" $spiffe.trustDomain $.Release.Namespace | quote }}
+            - name: SPIFFE_NAMESPACE
+              value: {{ $.Release.Namespace | quote }}
+            - name: SPIFFE_EXPECTED_PLATFORM_SPIFFE_ID
+              value: {{ printf "spiffe://%s/ns/%s/role/platform" $spiffe.trustDomain $.Release.Namespace | quote }}
+            {{- $pins := list }}
+            {{- range $peerName, $peerSvc := $.Values.services }}
+            {{- if $peerSvc.enabled }}
+            {{- $row := include "edk-enterprise.serviceIdentity.role" (dict "root" $ "role" $peerName) | fromYaml }}
+            {{- if $row.spiffeRole }}
+            {{- $target := printf "spiffe://%s/ns/%s/role/%s" $spiffe.trustDomain $.Release.Namespace $row.spiffeRole }}
+            {{- $pins = append $pins (printf "%s=%s" (include "edk-enterprise.serviceName" (dict "root" $ "name" $peerName)) $target) }}
+            {{- if or (eq $peerName "platform") (eq $peerName "tenant-kms") }}
+            {{- $pins = append $pins (printf "%s=%s" (include "edk-enterprise.identityServiceName" (dict "root" $ "name" $peerName)) $target) }}
+            {{- end }}
+            {{- end }}
+            {{- end }}
+            {{- end }}
+            {{- if $pins }}
+            - name: GRPC_CLIENT_EXPECTED_SERVER_SPIFFE_IDS
+              value: {{ join "," $pins | quote }}
+            {{- end }}
             - name: SPIFFE_WORKLOAD_ROLE
               value: {{ include "edk-enterprise.serviceIdentity.spiffeRole" (dict "root" $ "role" $name) | quote }}
             - name: SPIFFE_SVID_CERT_PATH
@@ -283,10 +325,38 @@ spec:
               value: {{ default "/run/spire/svids/svid_key.pem" $spiffe.svidKeyPath | quote }}
             - name: SPIFFE_TRUST_BUNDLE_PATH
               value: {{ default "/run/spire/svids/svid_bundle.pem" $spiffe.trustBundlePath | quote }}
+            - name: SPIFFE_STS_URL
+              value: {{ default (printf "https://%s:%v/internal/spiffe/sts/token" (include "edk-enterprise.serviceName" (dict "root" $ "name" "platform")) (default 9443 $spiffe.stsPort)) $spiffe.stsUrl | quote }}
             - name: VDX_SPIFFE_SKIP_STATIC_FIRST_PARTY_SECRETS
               value: {{ $skipStaticFirstPartySecrets | quote }}
+            {{- if eq $name "platform" }}
+            - name: SPIFFE_STS_PORT
+              value: {{ default 9443 $spiffe.stsPort | quote }}
+            - name: SPIFFE_STS_SIGNING_KEY_PATH
+              value: {{ default "/run/secrets/spiffe-sts/signing-key.pem" $spiffe.stsSigningKeyPath | quote }}
+            {{- $stsBindings := trim (toString (default "" $spiffe.stsBindings)) }}
+            {{- if eq $stsBindings "" }}
+            {{- $td := trim (toString $spiffe.trustDomain) }}
+            {{- $ns := $.Release.Namespace }}
+            {{- $bindingList := list }}
+            {{- range $peerName, $peerSvc := $.Values.services }}
+            {{- if and $peerSvc.enabled (ne $peerName "platform") (not (or (eq $peerName "admin-console") (eq $peerName "admin-console-tenant") (eq $peerName "business-wallet") (eq $peerName "federation-console") (eq $peerName "federation-console-tenant"))) }}
+            {{- $peerSpiffeRole := include "edk-enterprise.serviceIdentity.spiffeRole" (dict "root" $ "role" $peerName) }}
+            {{- $peerRow := include "edk-enterprise.serviceIdentity.role" (dict "root" $ "role" $peerName) | fromYaml }}
+            {{- $peerClientId := default "" $peerRow.clientId }}
+            {{- if ne $peerClientId "" }}
+            {{- $bindingList = append $bindingList (printf "spiffe://%s/ns/%s/role/%s|%s|enterprise-platform|platform.config.get|platform,default|false|true" $td $ns $peerSpiffeRole $peerClientId) }}
             {{- end }}
-            {{- if and (eq $name "verifier") (or (gt (int (default 1 $svc.replicas)) 1) $hpaActive) }}
+            {{- end }}
+            {{- end }}
+            {{- $stsBindings = join ";" ($bindingList | sortAlpha) }}
+            {{- end }}
+            - name: SPIFFE_STS_BINDINGS
+              value: {{ $stsBindings | replace (printf "/ns/%s/" (default $.Release.Namespace $spiffe.identityNamespace)) (printf "/ns/%s/" $.Release.Namespace) | quote }}
+            {{- end }}
+            {{- end }}
+            {{- $concurrentPodsPossible := or (gt (int (default 1 $svc.replicas)) 1) $hpaActive $useRollingUpdate }}
+            {{- if and (eq $name "verifier") $concurrentPodsPossible }}
             - name: VERIFIER_HA_MODE
               value: "true"
             {{- end }}
@@ -416,23 +486,27 @@ spec:
               value: {{ index $.Values.serviceIdentity.serviceIds "wallet-onboarding" | quote }}
             - name: WALLET_ONBOARDING_SERVICE_CLIENT_ID
               value: {{ index $.Values.serviceIdentity.clientIds "wallet-onboarding" | quote }}
+            {{- if not $skipClientSecret }}
             - name: WALLET_ONBOARDING_SERVICE_CLIENT_SECRET
               valueFrom:
                 secretKeyRef:
                   name: {{ $.Values.serviceIdentity.internalClientExistingSecret }}
                   key: {{ include "edk-enterprise.serviceIdentity.clientSecretKey" (dict "root" $ "role" "wallet-onboarding") }}
             {{- end }}
+            {{- end }}
             {{- /* East-west service identity + keystore secrets. Satellites keep
                    the env name EDK_INTERNAL_CLIENT_SECRET so current images boot,
                    but each pod mounts only that role's Secret key. Platform
                    interpolates per-client env names for internal-clients. */}}
             {{- if and $.Values.serviceIdentity.internalClientExistingSecret (ne $name "platform") }}
+            {{- if not $skipClientSecret }}
             - name: EDK_INTERNAL_CLIENT_SECRET
               valueFrom:
                 secretKeyRef:
                   name: {{ $.Values.serviceIdentity.internalClientExistingSecret }}
                   key: {{ include "edk-enterprise.serviceIdentity.clientSecretKey" (dict "root" $ "role" $name) }}
-            {{- if and (eq $name "tenant-as") (index $.Values.services "issuer").enabled }}
+            {{- end }}
+            {{- if and (eq $name "tenant-as") (index $.Values.services "issuer").enabled (ne (include "edk-enterprise.serviceIdentity.skipStatic" (dict "root" $ "role" "issuer")) "true") }}
             - name: EDK_INTERNAL_CLIENT_SECRET_ISSUER
               valueFrom:
                 secretKeyRef:
@@ -606,15 +680,19 @@ spec:
               valueFrom:
                 secretKeyRef:
                   name: {{ $.Values.database.secretManagement.existingSecret }}
-                  key: {{ $.Values.database.secretManagement.tenantPasswordKey }}
+                  key: {{ $.Values.database.secretManagement.platformServingPasswordKey }}
             - name: EDK_SECRET_MANAGEMENT_RUNTIME_DB_PASSWORD
               valueFrom:
                 secretKeyRef:
                   name: {{ $.Values.database.secretManagement.existingSecret }}
-                  key: {{ $.Values.database.secretManagement.runtimePasswordKey }}
+                  key: {{ $.Values.database.secretManagement.platformRuntimePasswordKey }}
             {{- else }}
+            {{- $tenantRuntimeSecret := $tenantDb.runtimeSecret }}
+            {{- $tenantRuntimeUsernameKey := $tenantDb.runtimeUsernameKey }}
+            {{- $tenantRuntimePasswordKey := $tenantDb.runtimePasswordKey }}
             # Tenant workload datasource. Runtime services own tenant workload
-            # persistence and never receive platform database credentials.
+            # persistence with non-owner runtime credentials and never receive
+            # platform database or tenant migrator owner credentials.
             - name: DATABASE_TENANTS_DEFAULT_DIALECT
               value: {{ $.Values.database.dialect | quote }}
             - name: DATABASE_TENANTS_DEFAULT_HOST
@@ -630,13 +708,13 @@ spec:
             - name: DATABASE_TENANTS_DEFAULT_USERNAME
               valueFrom:
                 secretKeyRef:
-                  name: {{ $tenantDb.existingSecret }}
-                  key: {{ $tenantDb.usernameKey }}
+                  name: {{ $tenantRuntimeSecret }}
+                  key: {{ $tenantRuntimeUsernameKey }}
             - name: DATABASE_TENANTS_DEFAULT_PASSWORD
               valueFrom:
                 secretKeyRef:
-                  name: {{ $tenantDb.existingSecret }}
-                  key: {{ $tenantDb.passwordKey }}
+                  name: {{ $tenantRuntimeSecret }}
+                  key: {{ $tenantRuntimePasswordKey }}
             # Runtime services keep their app-scope datasource on the tenant database,
             # so any app-scope access stays in the tenant data plane. The control-plane
             # platform database is reachable only by the platform service.
@@ -651,23 +729,23 @@ spec:
             - name: DATABASE_APP_DEFAULT_USERNAME
               valueFrom:
                 secretKeyRef:
-                  name: {{ $tenantDb.existingSecret }}
-                  key: {{ $tenantDb.usernameKey }}
+                  name: {{ $tenantRuntimeSecret }}
+                  key: {{ $tenantRuntimeUsernameKey }}
             - name: DATABASE_APP_DEFAULT_PASSWORD
               valueFrom:
                 secretKeyRef:
-                  name: {{ $tenantDb.existingSecret }}
-                  key: {{ $tenantDb.passwordKey }}
+                  name: {{ $tenantRuntimeSecret }}
+                  key: {{ $tenantRuntimePasswordKey }}
             - name: EDK_TENANT_DB_USERNAME
               valueFrom:
                 secretKeyRef:
-                  name: {{ $tenantDb.existingSecret }}
-                  key: {{ $tenantDb.usernameKey }}
+                  name: {{ $tenantRuntimeSecret }}
+                  key: {{ $tenantRuntimeUsernameKey }}
             - name: EDK_TENANT_DB_PASSWORD
               valueFrom:
                 secretKeyRef:
-                  name: {{ $tenantDb.existingSecret }}
-                  key: {{ $tenantDb.passwordKey }}
+                  name: {{ $tenantRuntimeSecret }}
+                  key: {{ $tenantRuntimePasswordKey }}
             - name: EDK_SECRET_MANAGEMENT_TENANT_DB_PASSWORD
               valueFrom:
                 secretKeyRef:
@@ -677,16 +755,15 @@ spec:
               valueFrom:
                 secretKeyRef:
                   name: {{ $.Values.database.secretManagement.existingSecret }}
-                  key: {{ $.Values.database.secretManagement.runtimePasswordKey }}
+                  key: {{ $.Values.database.secretManagement.tenantRuntimePasswordKey }}
             {{- if eq $name "wallet-onboarding" }}
-            # The onboarding runtime contract retains its dedicated secret-management
-            # admin pool for migrations/legacy records; keep that credential in the
-            # namespace Secret and inject it only into this owning workload.
+            # The onboarding runtime contract retains its dedicated tenant-scoped
+            # secret-management pool; it must never share the platform admin password key.
             - name: EDK_SECRET_MANAGEMENT_ADMIN_DB_PASSWORD
               valueFrom:
                 secretKeyRef:
                   name: {{ $.Values.database.secretManagement.existingSecret }}
-                  key: {{ $.Values.database.secretManagement.adminPasswordKey }}
+                  key: {{ default "onboarding-admin-password" $.Values.database.secretManagement.onboardingAdminPasswordKey }}
             {{- end }}
             {{- end }}
             {{- end }}
@@ -798,7 +875,7 @@ spec:
                    Tenant-KMS mints against platform-identity while the platform
                    is identity-ready but not serving-ready. Other satellites wait
                    for the serving Service. */}}
-            {{- if and $.Values.serviceIdentity.internalClientExistingSecret (ne $name "platform") }}
+            {{- if and (or $.Values.serviceIdentity.internalClientExistingSecret $skipClientSecret) (ne $name "platform") }}
             {{- $identityTokenHost := include "edk-enterprise.serviceName" (dict "root" $ "name" "platform") }}
             {{- if eq $name "tenant-kms" }}
             {{- $identityTokenHost = include "edk-enterprise.identityServiceName" (dict "root" $ "name" "platform") }}
@@ -816,11 +893,13 @@ spec:
               value: {{ index $activeAsClientRoles $name | quote }}
             - name: SERVER_SERVICE_IDENTITY_AUDIENCE
               value: {{ include "edk-enterprise.serviceAudience" (dict "root" $ "name" "platform") | quote }}
+            {{- if not $skipClientSecret }}
             - name: SERVER_SERVICE_IDENTITY_CLIENT_SECRET
               valueFrom:
                 secretKeyRef:
                   name: {{ $.Values.serviceIdentity.internalClientExistingSecret }}
                   key: {{ include "edk-enterprise.serviceIdentity.clientSecretKey" (dict "root" $ "role" $name) }}
+            {{- end }}
             {{- /* Local workload label used to select the satellite credential. The platform
                    workload-trust-policy binds it to the client id in the validated JWT. */}}
             - name: SPHEREON_SERVICE_ID
@@ -1192,13 +1271,53 @@ spec:
               readOnly: true
             {{- end }}
             {{- if and (not $isFrontend) $spiffeActive }}
+            - name: sts-public
+              mountPath: /etc/spiffe-sts
+              readOnly: true
             - name: spiffe-workload-api
               mountPath: {{ $spiffeSocketDir | quote }}
+              readOnly: true
+            {{- if eq $name "platform" }}
+            - name: sts-signing
+              mountPath: {{ $spiffe.stsSigningKeyPath | quote }}
+              subPath: signing-key.pem
+              readOnly: true
+            {{- end }}
+            - name: spiffe-svids
+              mountPath: /run/spire/svids
               readOnly: true
             {{- end }}
             {{- with $svc.volumeMounts }}
             {{- toYaml . | nindent 12 }}
             {{- end }}
+        {{- if and (not $isFrontend) $spiffeActive }}
+        - name: spiffe-helper
+          image: {{ default "ghcr.io/spiffe/spiffe-helper:0.10.0" $spiffe.helperImage | quote }}
+          imagePullPolicy: IfNotPresent
+          args: ["-config", "/etc/spiffe-helper/helper.conf"]
+          resources:
+            requests:
+              cpu: 10m
+              memory: 16Mi
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 10001
+            runAsGroup: 10001
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+          volumeMounts:
+            - name: spiffe-helper-config
+              mountPath: /etc/spiffe-helper
+              readOnly: true
+            - name: spiffe-workload-api
+              mountPath: {{ $spiffeSocketDir | quote }}
+              readOnly: true
+            - name: spiffe-svids
+              mountPath: /run/spire/svids
+        {{- end }}
       volumes:
         - name: tmp
           emptyDir: {}
@@ -1311,6 +1430,26 @@ spec:
             driver: csi.spiffe.io
             readOnly: true
           {{- end }}
+        - name: sts-public
+          configMap:
+            name: {{ default (printf "%s-sts-public" (include "edk-enterprise.fullname" $ | trunc 52 | trimSuffix "-")) $spiffe.stsPublicJwksConfigMap | quote }}
+            items:
+              - key: jwks.json
+                path: jwks.json
+        - name: spiffe-helper-config
+          configMap:
+            name: {{ printf "%s-helper" (include "edk-enterprise.fullname" $ | trunc 56 | trimSuffix "-") }}
+        {{- if eq $name "platform" }}
+        - name: sts-signing
+          secret:
+            secretName: {{ default (printf "%s-sts-signing" (include "edk-enterprise.fullname" $ | trunc 51 | trimSuffix "-")) $spiffe.stsSigningKeySecret | quote }}
+            defaultMode: 0440
+            items:
+              - key: signing-key.pem
+                path: signing-key.pem
+        {{- end }}
+        - name: spiffe-svids
+          emptyDir: {}
         {{- end }}
         {{- with $svc.volumes }}
         {{- toYaml . | nindent 8 }}

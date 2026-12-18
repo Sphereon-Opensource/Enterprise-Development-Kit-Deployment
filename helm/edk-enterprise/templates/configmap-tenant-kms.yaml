@@ -39,7 +39,9 @@ data:
         token-endpoint-source: configured
         active-as-client-role: kms
         client-id: {{ index .Values.serviceIdentity.clientIds "tenant-kms" | quote }}
+        {{- if not (eq (include "edk-enterprise.serviceIdentity.skipStatic" (dict "root" $ "role" "tenant-kms")) "true") }}
         client-secret: ${env:EDK_INTERNAL_CLIENT_SECRET}
+        {{- end }}
         tenant-bound-client-id: true
         audience: {{ include "edk-enterprise.serviceAudience" (dict "root" . "name" "platform") | quote }}
     # Workload identities the tenant KMS trusts on east-west command-transport

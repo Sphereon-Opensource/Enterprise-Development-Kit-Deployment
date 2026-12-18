@@ -116,9 +116,7 @@ spec:
         backendRequest: {{ $.Values.gateway.backendRequestTimeout | quote }}
       matches:
         {{- range $path := slice $platformPaths $idx $end }}
-        - path:
-            type: PathPrefix
-            value: {{ $path | quote }}
+        {{- include "edk-enterprise.gateway.pathMatches" $path | trim | nindent 8 }}
         {{- end }}
       backendRefs:
         - name: {{ include "edk-enterprise.serviceName" (dict "root" $ "name" $name) }}
@@ -389,7 +387,7 @@ spec:
             type: PathPrefix
             value: {{ $path | quote }}
         {{- end }}
-        {{- range $path := list "/admin-console/api/portal-oauth/login" "/admin-console/api/portal-oauth/callback" "/admin-console/api/portal-oauth/grant" "/admin-console/api/portal-oauth/revoke" "/admin-console/health" }}
+        {{- range $path := list "/admin-console/api/portal-oauth/login" "/admin-console/api/portal-oauth/callback" "/admin-console/api/portal-oauth/grant" "/admin-console/api/portal-oauth/revoke" }}
         - path:
             type: Exact
             value: {{ $path | quote }}
@@ -480,9 +478,7 @@ spec:
       {{ end }}
       matches:
         {{- range $path := ($paths | fromYamlArray) }}
-        - path:
-            type: PathPrefix
-            value: {{ $path | quote }}
+        {{- include "edk-enterprise.gateway.pathMatches" $path | trim | nindent 8 }}
         {{- end }}
       backendRefs:
         - name: {{ include "edk-enterprise.serviceName" (dict "root" $ "name" $name) }}

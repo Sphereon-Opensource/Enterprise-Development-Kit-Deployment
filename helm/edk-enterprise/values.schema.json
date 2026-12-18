@@ -17,6 +17,10 @@
           }
         },
         "walletImageRegistry": { "type": "string" },
+        "imageDigests": {
+          "type": "object",
+          "additionalProperties": { "type": "string", "pattern": "^sha256:[a-f0-9]{64}$" }
+        },
         "imageTag": { "type": "string", "minLength": 1 },
         "imagePullPolicy": { "type": "string", "enum": ["Always", "IfNotPresent", "Never"] },
         "imagePullSecrets": {
@@ -91,11 +95,15 @@
         "secretManagement": {
           "type": "object",
           "additionalProperties": false,
-          "required": ["existingSecret", "adminPasswordKey", "tenantPasswordKey", "runtimePasswordKey"],
+          "required": ["existingSecret", "adminPasswordKey", "platformServingPasswordKey", "tenantPasswordKey", "platformRuntimePasswordKey", "tenantRuntimePasswordKey", "onboardingAdminPasswordKey", "runtimePasswordKey"],
           "properties": {
             "existingSecret": { "type": "string", "minLength": 1 },
             "adminPasswordKey": { "type": "string", "minLength": 1 },
+            "platformServingPasswordKey": { "type": "string", "minLength": 1 },
             "tenantPasswordKey": { "type": "string", "minLength": 1 },
+            "platformRuntimePasswordKey": { "type": "string", "minLength": 1 },
+            "tenantRuntimePasswordKey": { "type": "string", "minLength": 1 },
+            "onboardingAdminPasswordKey": { "type": "string", "minLength": 1 },
             "runtimePasswordKey": { "type": "string", "minLength": 1 }
           }
         },
@@ -118,6 +126,9 @@
               "type": "object",
               "additionalProperties": true,
               "properties": {
+                "runtimeSecret": { "type": "string", "minLength": 1 },
+                "runtimeUsernameKey": { "type": "string", "minLength": 1 },
+                "runtimePasswordKey": { "type": "string", "minLength": 1 },
                 "isolation": { "type": "string", "enum": ["schema", "shared", "database", "host"] },
                 "schemaPattern": { "type": "string", "minLength": 1 },
                 "databasePattern": { "type": "string", "minLength": 1 }
@@ -598,14 +609,28 @@
         "enabled": { "type": "boolean" },
         "trustDomain": { "type": "string" },
         "workloadApiSocketPath": { "type": "string" },
+        "clusterSpiffeId": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": { "enabled": { "type": "boolean" } }
+        },
         "socketMountMode": { "type": "string", "enum": ["csi", "hostPath"] },
-        "skipStaticFirstPartySecrets": { "type": "boolean" }
+        "skipStaticFirstPartySecrets": { "type": "boolean" },
+        "helperImage": { "type": "string" },
+        "stsPort": { "type": "integer", "minimum": 1, "maximum": 65535 },
+        "stsUrl": { "type": "string" },
+        "stsPublicJwksConfigMap": { "type": "string" },
+        "stsSigningKeySecret": { "type": "string" },
+        "stsSigningKeyPath": { "type": "string" },
+        "identityNamespace": { "type": "string" },
+        "stsBindings": { "type": "string" }
       }
     },
     "availability": {
       "type": "object",
       "additionalProperties": false,
       "properties": {
+        "spreadAcrossNodes": { "type": "boolean" },
         "verifiedHaRoles": {
           "type": "array",
           "items": { "type": "string", "minLength": 1 },

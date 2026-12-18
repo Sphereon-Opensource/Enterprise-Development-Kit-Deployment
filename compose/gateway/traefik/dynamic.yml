@@ -101,13 +101,11 @@ http:
          PathPrefix(`/federation_registration`) ||
          PathPrefix(`/federation_enrollment`) ||
          PathPrefix(`/oidfed/entities/`) ||
-         PathPrefix(`/1.0/identifiers`) ||
-         PathPrefix(`/.well-known/did.json`) ||
+         ((Method(`GET`) || Method(`HEAD`) || Method(`OPTIONS`)) &&
+          (PathPrefix(`/1.0/identifiers/`) || Path(`/.well-known/did.json`))) ||
          PathPrefix(`/.well-known/did-configuration.json`) ||
          PathPrefix(`/setup`) ||
-         PathPrefix(`/onboarding`) ||
-         PathPrefix(`/health`) ||
-         PathPrefix(`/ready`))
+         PathPrefix(`/onboarding`))
       entryPoints: ["websecure"]
       service: svc-platform
       priority: 1000
@@ -325,8 +323,7 @@ http:
          Path(`/admin-console/api/portal-oauth/grant`) ||
          Path(`/admin-console/api/portal-oauth/revoke`) ||
          PathPrefix(`/admin-console/_next`) ||
-         PathPrefix(`/admin-console/public/assets`) ||
-         Path(`/admin-console/health`))
+         PathPrefix(`/admin-console/public/assets`))
       entryPoints: ["websecure"]
       service: svc-admin-console-tenant
       priority: 250
@@ -434,7 +431,8 @@ http:
     tenant-did:
       rule: >-
         HostRegexp(`^[a-z0-9-]+\.saas\.localtest\.me$`) &&
-        (PathPrefix(`/1.0/identifiers`) || PathPrefix(`/.well-known/did.json`) ||
+        (((Method(`GET`) || Method(`HEAD`) || Method(`OPTIONS`)) &&
+          (PathPrefix(`/1.0/identifiers/`) || Path(`/.well-known/did.json`))) ||
          PathPrefix(`/api/did/v1`))
       entryPoints: ["websecure"]
       service: svc-did

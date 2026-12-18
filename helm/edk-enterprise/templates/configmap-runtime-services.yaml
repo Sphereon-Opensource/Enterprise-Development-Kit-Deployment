@@ -29,7 +29,9 @@ data:
         active-as-token-endpoint: {{ printf "http://%s:%v/token" (include "edk-enterprise.serviceName" (dict "root" . "name" "tenant-as")) ((index .Values.services "tenant-as").restPort) | quote }}
         active-as-client-role: did
         client-id: {{ index .Values.serviceIdentity.clientIds "did" | quote }}
+        {{- if not (eq (include "edk-enterprise.serviceIdentity.skipStatic" (dict "root" $ "role" "did")) "true") }}
         client-secret: ${env:EDK_INTERNAL_CLIENT_SECRET}
+        {{- end }}
         tenant-bound-client-id: true
         audience: {{ include "edk-enterprise.serviceAudience" (dict "root" . "name" "platform") | quote }}
         allowed-audiences: {{ include "edk-enterprise.serviceAudience" (dict "root" . "name" "tenant-kms") | quote }}
@@ -125,7 +127,9 @@ data:
         active-as-token-endpoint: {{ printf "http://%s:%v/token" (include "edk-enterprise.serviceName" (dict "root" . "name" "tenant-as")) ((index .Values.services "tenant-as").restPort) | quote }}
         active-as-client-role: blob
         client-id: {{ index .Values.serviceIdentity.clientIds "blob" | quote }}
+        {{- if not (eq (include "edk-enterprise.serviceIdentity.skipStatic" (dict "root" $ "role" "blob")) "true") }}
         client-secret: ${env:EDK_INTERNAL_CLIENT_SECRET}
+        {{- end }}
         tenant-bound-client-id: true
         audience: {{ include "edk-enterprise.serviceAudience" (dict "root" . "name" "platform") | quote }}
         allowed-audiences: {{ include "edk-enterprise.serviceAudience" (dict "root" . "name" "platform") | quote }}
@@ -304,7 +308,9 @@ data:
         delegation:
           enabled: true
         client-id: {{ index .Values.serviceIdentity.clientIds "issuer" | quote }}
+        {{- if not (eq (include "edk-enterprise.serviceIdentity.skipStatic" (dict "root" $ "role" "issuer")) "true") }}
         client-secret: ${env:EDK_INTERNAL_CLIENT_SECRET}
+        {{- end }}
         tenant-bound-client-id: true
         audience: {{ include "edk-enterprise.serviceAudience" (dict "root" . "name" "platform") | quote }}
         allowed-audiences: {{ printf "%s,%s,%s" (include "edk-enterprise.serviceAudience" (dict "root" . "name" "tenant-kms")) (include "edk-enterprise.serviceAudience" (dict "root" . "name" "did")) (include "edk-enterprise.serviceAudience" (dict "root" . "name" "tenant-as")) | quote }}
@@ -401,6 +407,7 @@ data:
         configScope: APP
         modules:
 {{ include "edk-enterprise.remotePlatformRoutingModules" . | indent 10 }}
+{{ include "edk-enterprise.credentialRoutingModules" . | indent 10 }}
           # The connector registry runs in the platform: binding listing, attachment resolution and the governed
           # lookups and exports of the pipeline.
           connector:
@@ -547,7 +554,9 @@ data:
         delegation:
           enabled: true
         client-id: {{ index .Values.serviceIdentity.clientIds "verifier" | quote }}
+        {{- if not (eq (include "edk-enterprise.serviceIdentity.skipStatic" (dict "root" $ "role" "verifier")) "true") }}
         client-secret: ${env:EDK_INTERNAL_CLIENT_SECRET}
+        {{- end }}
         tenant-bound-client-id: true
         audience: {{ include "edk-enterprise.serviceAudience" (dict "root" . "name" "platform") | quote }}
         allowed-audiences: {{ printf "%s,%s" (include "edk-enterprise.serviceAudience" (dict "root" . "name" "tenant-kms")) (include "edk-enterprise.serviceAudience" (dict "root" . "name" "issuer")) | quote }}
@@ -602,6 +611,7 @@ data:
         configScope: APP
         modules:
 {{ include "edk-enterprise.remotePlatformRoutingModules" . | indent 10 }}
+{{ include "edk-enterprise.credentialRoutingModules" . | indent 10 }}
           # Invitation job commands (invitation-job.service.<command>) route to the issuer, which owns the jobs of every
           # tenant. The verification submit endpoints of this service call only invitation-job.service.submit-verification,
           # the one job command the issuer grants this service, with a token delegated for the operator (RFC 8693, this
@@ -718,7 +728,9 @@ data:
         token-endpoint-allow-http: true
         active-as-client-role: wallet-unit
         client-id: {{ index .Values.serviceIdentity.clientIds "wallet-unit" | quote }}
+        {{- if not (eq (include "edk-enterprise.serviceIdentity.skipStatic" (dict "root" $ "role" "wallet-unit")) "true") }}
         client-secret: ${env:EDK_INTERNAL_CLIENT_SECRET}
+        {{- end }}
         tenant-bound-client-id: true
         audience: {{ include "edk-enterprise.serviceAudience" (dict "root" . "name" "platform") | quote }}
         allowed-audiences: {{ include "edk-enterprise.serviceIdentity.extraStsAudiencesCsv" (dict "root" . "role" "wallet-unit") | quote }}
@@ -769,7 +781,9 @@ data:
         token-endpoint-allow-http: true
         active-as-client-role: wallet-interaction
         client-id: {{ index .Values.serviceIdentity.clientIds "wallet-interaction" | quote }}
+        {{- if not (eq (include "edk-enterprise.serviceIdentity.skipStatic" (dict "root" $ "role" "wallet-interaction")) "true") }}
         client-secret: ${env:EDK_INTERNAL_CLIENT_SECRET}
+        {{- end }}
         tenant-bound-client-id: true
         audience: {{ include "edk-enterprise.serviceAudience" (dict "root" . "name" "platform") | quote }}
         allowed-audiences: {{ include "edk-enterprise.serviceIdentity.extraStsAudiencesCsv" (dict "root" . "role" "wallet-interaction") | quote }}
@@ -899,6 +913,9 @@ data:
     # release-local Services while keeping tenant and activation policy keys
     # explicit and auditable.
 {{ $walletOnboardingConfig := .Files.Get "files/wallet-onboarding.application.yml" -}}
+{{- if (eq (include "edk-enterprise.serviceIdentity.skipStatic" (dict "root" $ "role" "wallet-onboarding")) "true") -}}
+{{- $walletOnboardingConfig = regexReplaceAll `(?m)^    client-secret: "\$\{env:WALLET_ONBOARDING_SERVICE_CLIENT_SECRET\}"\r?\n` $walletOnboardingConfig "" -}}
+{{- end -}}
 {{- $walletOnboardingConfig = replace "grpc://enterprise-platform:9090" (printf "grpc://%s:%v" (include "edk-enterprise.serviceName" (dict "root" . "name" "platform")) .Values.grpc.port) $walletOnboardingConfig -}}
 {{- $walletOnboardingConfig = replace "grpc://enterprise-tenant-kms:9090" (printf "grpc://%s:%v" (include "edk-enterprise.serviceName" (dict "root" . "name" "tenant-kms")) .Values.grpc.port) $walletOnboardingConfig -}}
 {{- $walletOnboardingConfig = replace "grpc://enterprise-wallet-unit:9090" (printf "grpc://%s:%v" (include "edk-enterprise.serviceName" (dict "root" . "name" "wallet-unit")) .Values.grpc.port) $walletOnboardingConfig -}}

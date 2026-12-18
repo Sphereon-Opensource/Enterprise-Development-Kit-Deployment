@@ -10,6 +10,25 @@
 {{- include "edk-enterprise.validateTenantKmsDependency" . -}}
 {{- include "edk-enterprise.validateRuntimeDependencies" . -}}
 {{- if eq (include "edk-enterprise.topologyMode" .) "distributed" -}}
+{{- if .Values.database.enabled -}}
+{{- $db := .Values.database -}}
+{{- $sm := $db.secretManagement -}}
+{{- if and (eq $db.platform.host $db.tenant.host) (eq (int $db.platform.port) (int $db.tenant.port)) -}}
+{{- fail "distributed platform and tenant databases require separate PostgreSQL role catalogs" -}}
+{{- end -}}
+{{- if or (not $db.tenant.runtimeSecret) (not $db.tenant.runtimeUsernameKey) (not $db.tenant.runtimePasswordKey) -}}
+{{- fail "database.tenant runtimeSecret, runtimeUsernameKey and runtimePasswordKey are required" -}}
+{{- end -}}
+{{- $refs := list (printf "%s/%s" $db.platform.existingSecret $db.platform.passwordKey)
+                  (printf "%s/%s" $db.tenant.existingSecret $db.tenant.passwordKey)
+                  (printf "%s/%s" $db.tenant.runtimeSecret $db.tenant.runtimePasswordKey) -}}
+{{- range $key := list $sm.adminPasswordKey $sm.platformServingPasswordKey $sm.tenantPasswordKey $sm.platformRuntimePasswordKey $sm.tenantRuntimePasswordKey $sm.onboardingAdminPasswordKey -}}
+{{- $refs = append $refs (printf "%s/%s" $sm.existingSecret $key) -}}
+{{- end -}}
+{{- if ne (len $refs) (len (uniq $refs)) -}}
+{{- fail "distributed database roles require distinct Secret/password key references" -}}
+{{- end -}}
+{{- end -}}
 {{- $expectedSecretActors := list (index .Values.serviceIdentity.clientIds "tenant-as") (index .Values.serviceIdentity.clientIds "tenant-kms") -}}
 {{- range $role := list "issuer" "did" "blob" "verifier" }}{{- if (index $.Values.services $role).enabled }}{{- $expectedSecretActors = append $expectedSecretActors (index $.Values.serviceIdentity.clientIds $role) -}}{{- end }}{{- end -}}
 {{- if (index .Values.services "wallet-unit").enabled }}{{- $expectedSecretActors = append $expectedSecretActors (index .Values.serviceIdentity.clientIds "wallet-unit") -}}{{- end -}}

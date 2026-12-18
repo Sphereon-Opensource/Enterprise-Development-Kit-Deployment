@@ -18,6 +18,12 @@ spec:
   selector:
     {{- include "edk-enterprise.selectorLabels" (dict "root" $ "name" $name) | nindent 4 }}
   ports:
+    {{- if and (eq (include "edk-enterprise.spiffeActive" $) "true") (eq $name "platform") }}
+    - name: private-sts
+      port: {{ default 9443 $.Values.spiffe.stsPort }}
+      targetPort: private-sts
+      protocol: TCP
+    {{- end }}
     - name: rest
       port: {{ $svc.restPort }}
       targetPort: rest
