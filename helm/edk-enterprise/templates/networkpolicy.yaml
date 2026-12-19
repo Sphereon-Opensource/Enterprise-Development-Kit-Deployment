@@ -7,21 +7,36 @@
 {{- end }}
 {{- range $name, $svc := .Values.services }}
 {{- if $svc.enabled }}
-{{- $row := include "edk-enterprise.serviceIdentity.role" (dict "root" $ "role" $name) | fromYaml }}
-{{- $grpcReceiver := eq (include "edk-enterprise.serviceIdentity.grpcReceiver" (dict "root" $ "role" $name)) "true" }}
+{{- $roleName := include "edk-enterprise.serviceRoleName" $name }}
+{{- $isVerifierApi := eq $name "verifierApi" }}
+{{- $verifierSplit := eq (include "edk-enterprise.verifierSplitActive" $) "true" }}
+{{- $row := include "edk-enterprise.serviceIdentity.role" (dict "root" $ "role" $roleName) | fromYaml }}
+{{- $grpcReceiver := eq (include "edk-enterprise.serviceIdentity.grpcReceiver" (dict "root" $ "role" $roleName)) "true" }}
 {{- $isAdminConsole := or (eq $name "admin-console") (eq $name "admin-console-tenant") }}
 {{- $isFederationConsole := or (eq $name "federation-console") (eq $name "federation-console-tenant") }}
 {{- $tenantGatewayPaths := include "edk-enterprise.gateway.tenantPaths" (dict "name" $name) | trim }}
-{{- $gatewayRouted := and $.Values.gateway.enabled (or (eq $name "platform") $isAdminConsole $isFederationConsole (ne $tenantGatewayPaths "")) }}
+{{- $gatewayRouted := and $.Values.gateway.enabled (or (eq $name "platform") $isVerifierApi $isAdminConsole $isFederationConsole (ne $tenantGatewayPaths "")) }}
 {{- $peersIn := $row.peersIn | default list }}
 {{- $peersOut := $row.peersOut | default list }}
+{{- if and $verifierSplit (eq $name "platform") }}
+{{- $peersIn = append $peersIn "verifier-api" }}
+{{- end }}
+{{- /* Customer selectors cannot activate separately deployed wallet identities.
+       Add those explicitly on the opted-in, doubly labelled workloads below. */}}
+{{- $peersIn = without $peersIn "service-email" "business-wallet-runtime" }}
+{{- if not (index $.Values.services "wallet-unit").enabled }}
+{{- $peersIn = without $peersIn "wallet-unit" }}
+{{- end }}
+{{- if not (index $.Values.services "wallet-interaction").enabled }}
+{{- $peersIn = without $peersIn "wallet-interaction" }}
+{{- end }}
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
   name: {{ include "edk-enterprise.serviceName" (dict "root" $ "name" $name) }}
   labels:
     {{- include "edk-enterprise.labels" $ | nindent 4 }}
-    app.kubernetes.io/component: {{ $name }}
+    app.kubernetes.io/component: {{ $roleName }}
 spec:
   podSelector:
     matchLabels:
@@ -30,6 +45,33 @@ spec:
     - Ingress
     - Egress
   ingress:
+    {{- if $.Values.integrations.walletRuntime.enabled }}
+    {{- $receivers := dict "platform" (list "business-wallet" "wallet-unit" "wallet-interaction" "delivery") "tenant-kms" (list "business-wallet" "wallet-unit" "wallet-interaction") "tenant-as" (list "wallet-unit" "wallet-interaction") "blob" (list "delivery") }}
+    {{- with (index $receivers $name) }}
+    - from:
+        {{- range $peer := . }}
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/component: {{ $peer | quote }}
+              vdx.sphereon.com/role: {{ $peer | quote }}
+        {{- end }}
+      ports:
+        - {protocol: TCP, port: grpc}
+        {{- if or (eq $name "platform") (eq $name "tenant-as") }}
+        - {protocol: TCP, port: rest}
+        {{- end }}
+    {{- end }}
+    {{- if eq $name "tenant-as" }}
+    # Delivery reads the tenant's issuer JWKS via the private REST Service.
+    - from:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/component: delivery
+              vdx.sphereon.com/role: delivery
+      ports:
+        - {protocol: TCP, port: rest}
+    {{- end }}
+    {{- end }}
     {{- if and $.Values.networkPolicy.ingressController.enabled (or $svc.publicIngress.enabled $svc.internalIngress.enabled $gatewayRouted) }}
     - from:
         - namespaceSelector:
@@ -61,6 +103,26 @@ spec:
         - protocol: TCP
           port: private-sts
         {{- end }}
+    {{- end }}
+    {{- if and $verifierSplit (eq $name "verifier") }}
+    # Split verifier placement admits verifier-api strictly on the gRPC command port.
+    - from:
+        - podSelector:
+            matchLabels:
+              {{- include "edk-enterprise.selectorLabels" (dict "root" $ "name" "verifierApi") | nindent 14 }}
+      ports:
+        - protocol: TCP
+          port: grpc
+    {{- end }}
+    {{- if and $verifierSplit (eq $name "tenant-as") }}
+    # Split verifier placement lets verifier-api fetch tenant JWKS over HTTP REST only.
+    - from:
+        - podSelector:
+            matchLabels:
+              {{- include "edk-enterprise.selectorLabels" (dict "root" $ "name" "verifierApi") | nindent 14 }}
+      ports:
+        - protocol: TCP
+          port: rest
     {{- end }}
     {{- if $.Values.networkPolicy.metricsScraper.enabled }}
     - from:
@@ -177,14 +239,28 @@ spec:
     {{- range $peer := $peersOut }}
     {{- $peerSvc := index $.Values.services $peer }}
     {{- $peerGrpcReceiver := eq (include "edk-enterprise.serviceIdentity.grpcReceiver" (dict "root" $ "role" $peer)) "true" }}
-    {{- if $peerSvc.enabled }}
+    {{- $walletPeer := and $.Values.integrations.walletRuntime.enabled (has $peer (list "wallet-onboarding" "wallet-unit" "wallet-interaction" "business-wallet-runtime" "service-email")) }}
+    {{- $peerLabel := ternary "delivery" (trimSuffix "-runtime" $peer) (eq $peer "service-email") }}
+    {{- if or $walletPeer (and (has $peer (list "workflow" "portal" "inbox")) (index $.Values.integrations $peer).enabled) }}
+    # Separate vdx-service releases. Their own release selectors differ from this one.
+    - to:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/component: {{ $peerLabel | quote }}
+              vdx.sphereon.com/role: {{ $peerLabel | quote }}
+      ports:
+        - protocol: TCP
+          port: {{ if or $isAdminConsole (eq $peer "service-email") }}rest{{ else }}grpc{{ end }}
+    {{- else if $peerSvc.enabled }}
     - to:
         - podSelector:
             matchLabels:
               {{- include "edk-enterprise.selectorLabels" (dict "root" $ "name" $peer) | nindent 14 }}
       ports:
+        {{- if not (and $isVerifierApi (eq $peer "verifier")) }}
         - protocol: TCP
           port: rest
+        {{- end }}
         {{- if and (eq (include "edk-enterprise.spiffeActive" $) "true") (eq $peer "platform") }}
         - protocol: TCP
           port: private-sts
@@ -194,6 +270,16 @@ spec:
           port: grpc
         {{- end }}
     {{- end }}
+    {{- end }}
+    {{- if and $isVerifierApi (index $.Values.services "tenant-as").enabled }}
+    # Fetch tenant JWKS from tenant-AS over HTTP REST only (no gRPC).
+    - to:
+        - podSelector:
+            matchLabels:
+              {{- include "edk-enterprise.selectorLabels" (dict "root" $ "name" "tenant-as") | nindent 14 }}
+      ports:
+        - protocol: TCP
+          port: rest
     {{- end }}
 ---
 {{- end }}

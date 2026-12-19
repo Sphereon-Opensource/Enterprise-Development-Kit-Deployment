@@ -105,7 +105,17 @@ BEGIN
     'workflow_definition_family_lock', 'workflow_definition_participant',
     'registered_step_type', 'workflow_steptype_operation_receipt', 'registered_step_type_identity_lock',
     'lifecycle_execution', 'lifecycle_command_result', 'lifecycle_input_receipt',
-    'command_execution_idempotency'
+    'command_execution_idempotency',
+    'kv_entry', 'kv_versioned_stream', 'kv_version', 'kv_version_link',
+    'kv_legacy_namespace_fence', 'kv_legacy_archive', 'kv_legacy_guard_installation',
+    'event', 'event_stream_state', 'event_command_receipt',
+    'event_transmission', 'event_delivery_receipt',
+    'form_definition', 'form_step', 'form_session', 'form_session_event',
+    'form_submission_binding', 'form_submission', 'form_submission_delivery',
+    'form_owned_session', 'forms_credential_path_upgrade',
+    'tenant_routing', 'tenant_domain', 'tenant_public_endpoint',
+    'tenant_config_property', 'tenant_config_security_migration',
+    'audit_event'
   );
   EXECUTE format('GRANT SELECT, INSERT, UPDATE, DELETE ON %I.%I TO %I', ns, tbl, runtime_role);
   IF workflow_table THEN

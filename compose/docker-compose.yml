@@ -18,16 +18,14 @@
 #   - The gateway route table is the customer URL contract:
 #     platform.<base-domain> for the operator plane and <tenant>.<base-domain>
 #     for tenant protocol and protected API paths.
-#   - The base file's loopback host ports are local diagnostics only. Do not
-#     publish them as customer routes and do not use service health probes as
-#     customer checks.
+#   - The base publishes no host ports. Use the gateway for normal access.
+#     Only single-replica diagnostics may add docker-compose.loopback-probes.yml.
 #   - For a customer-managed reverse proxy without the gateway overlay, point
 #     public origins at that proxy and preserve Host/X-Forwarded-Proto.
 #   - Tenant KMS has no public ingress. It is reachable only on the internal
 #     compose network.
 #
-# The platform and tenant KMS run the gRPC server transport (inbound). Other
-# services route platform configuration and KMS commands over internal gRPC.
+# Services discover peers by native Compose DNS on the private application network.
 
 name: edk-enterprise
 
@@ -49,7 +47,6 @@ x-edk-common-env: &edk-common-env
   EDK_DEPLOYMENT_MODE: ${EDK_DEPLOYMENT_MODE:-prod}
   # Minimum level for application logs. INFO in normal operation; set DEBUG in .env to diagnose.
   SPHEREON_LOG_LEVEL: ${SPHEREON_LOG_LEVEL:-INFO}
-  EDK_OWNER_INITIAL_CREDENTIAL: ${EDK_OWNER_INITIAL_CREDENTIAL}
   SECRET_AUTHORITY_SATELLITE_ASSERTION_SIGNING_KEY: ${SECRET_AUTHORITY_SATELLITE_ASSERTION_SIGNING_KEY:?Run scripts/generate-secret-authority-keys, then scripts/generate-compose-secrets.mjs}
   SECRET_AUTHORITY_SATELLITE_PERMIT_VERIFICATION_KEYS: ${SECRET_AUTHORITY_SATELLITE_PERMIT_VERIFICATION_KEYS:?Run scripts/generate-secret-authority-keys, then scripts/generate-compose-secrets.mjs}
 
@@ -57,6 +54,7 @@ x-edk-common-env: &edk-common-env
 # consume EDK_INTERNAL_CLIENT_SECRET (one value per container). Platform sees
 # every EDK_INTERNAL_CLIENT_SECRET_<ROLE> for internal-clients interpolation.
 x-edk-platform-sts-secrets: &edk-platform-sts-secrets
+  EDK_INTERNAL_CLIENT_SECRET_PLATFORM: ${EDK_INTERNAL_CLIENT_SECRET_PLATFORM:?Run scripts/generate-compose-secrets.mjs}
   EDK_INTERNAL_CLIENT_SECRET_TENANT_KMS: ${EDK_INTERNAL_CLIENT_SECRET_TENANT_KMS:?Run scripts/generate-compose-secrets.mjs}
   EDK_INTERNAL_CLIENT_SECRET_TENANT_AS: ${EDK_INTERNAL_CLIENT_SECRET_TENANT_AS:?Run scripts/generate-compose-secrets.mjs}
   EDK_INTERNAL_CLIENT_SECRET_DID: ${EDK_INTERNAL_CLIENT_SECRET_DID:?Run scripts/generate-compose-secrets.mjs}
@@ -147,8 +145,6 @@ services:
       - ./postgres-init/10-secret-management-roles.sh:/docker-entrypoint-initdb.d/10-secret-management-roles.sh:ro
     networks:
       - tenant-db-net
-    ports:
-      - "127.0.0.1:${EDK_TENANT_POSTGRES_HOST_PORT:-15433}:5432"
     healthcheck:
       test: ["CMD-SHELL", "sh /docker-entrypoint-initdb.d/10-secret-management-roles.sh && sh /docker-entrypoint-initdb.d/30-workflow-role.sh"]
       interval: 3s
@@ -167,9 +163,6 @@ services:
       - ./otel-collector-config.yaml:/etc/otelcol/config.yaml:ro
     networks:
       - appnet
-    ports:
-      - "127.0.0.1:${EDK_OTEL_COLLECTOR_GRPC_HOST_PORT:-4317}:4317"
-      - "127.0.0.1:${EDK_OTEL_COLLECTOR_HTTP_HOST_PORT:-4318}:4318"
     depends_on:
       - jaeger
 
@@ -177,8 +170,6 @@ services:
     image: jaegertracing/jaeger:2.23.0
     networks:
       - appnet
-    ports:
-      - "127.0.0.1:${EDK_JAEGER_UI_HOST_PORT:-16686}:16686"
 
   # Control plane: operator login, OAuth/OIDC discovery, setup, platform admin,
   # platform config. Local licensing authority for the deployment. Runs the gRPC
@@ -198,6 +189,7 @@ services:
       - tenant-db-net
     environment:
       <<: [*edk-common-env, *edk-tenant-db-env, *edk-platform-sts-secrets]
+      EDK_OWNER_INITIAL_CREDENTIAL: ${EDK_OWNER_INITIAL_CREDENTIAL:-}
       EDK_PLATFORM_DB_HOST: platform-postgres
       EDK_TENANT_DB_USERNAME: ${EDK_TENANT_DB_USERNAME:-edk_tenant}
       EDK_TENANT_DB_PASSWORD: ${EDK_TENANT_DB_PASSWORD:?Run scripts/generate-compose-secrets.mjs}
@@ -280,8 +272,6 @@ services:
       - ${EDK_SECRET_AUTHORITY_ROOT:?Set EDK_SECRET_AUTHORITY_ROOT}/public:/app/secret-authority/public:ro
       - ${EDK_SECRET_AUTHORITY_ROOT:?Set EDK_SECRET_AUTHORITY_ROOT}/workload/service-platform:/app/secret-authority/workload:ro
       - platform-keystore:/keystore
-    ports:
-      - "${EDK_PLATFORM_HOST_PORT:-18080}:18080"
     healthcheck:
       test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/18080 && printf 'GET /health HTTP/1.0\\r\\n\\r\\n' >&3 && head -n1 <&3 | grep -q 200"]
       interval: 5s
@@ -326,8 +316,6 @@ services:
       - ./config:/app/config/external:ro
       - ${EDK_SECRET_AUTHORITY_ROOT:?Set EDK_SECRET_AUTHORITY_ROOT}/public/central-permit.pub.pem:/app/secret-authority/public/central-permit.pub.pem:ro
       - ${EDK_SECRET_AUTHORITY_ROOT:?Set EDK_SECRET_AUTHORITY_ROOT}/workload/service-tenant-as:/app/secret-authority/workload:ro
-    ports:
-      - "${EDK_AS_HOST_PORT:-18083}:18083"
     healthcheck: *edk-runtime-healthcheck-18083
 
   # Key management: holds key material, serves signing/MAC/encryption commands
@@ -366,7 +354,8 @@ services:
 
   # DID resolver and did.json hosting; routes KMS commands to tenant KMS.
   enterprise-did:
-    image: nexus.sphereon.com/edk-docker/enterprise-did:${EDK_TAG:?Set EDK_TAG to the approved release tag}
+    image: nexus.sphereon.com/edk-docker/service-data:${EDK_TAG:?Set EDK_TAG to the approved release tag}
+    entrypoint: ["/app/did"]
     depends_on:
       tenant-postgres:
         condition: service_healthy
@@ -381,20 +370,20 @@ services:
       - tenant-db-net
     environment:
       <<: [*edk-common-env, *edk-tenant-db-env]
+      SPHEREON_CONFIG_LOCATION: /app/config/did
       EDK_INTERNAL_CLIENT_SECRET: ${EDK_INTERNAL_CLIENT_SECRET_DID:?Run scripts/generate-compose-secrets.mjs}
       EXTERNAL_BASE_URL: ${EDK_DID_EXTERNAL_BASE_URL:-http://localhost:18082}
     volumes:
-      - ./config/did.application.yml:/app/config/application.yml:ro
+      - ./config/did.application.yml:/app/config/did/application.yml:ro
       - ${EDK_SECRET_AUTHORITY_ROOT:?Set EDK_SECRET_AUTHORITY_ROOT}/public/central-permit.pub.pem:/app/secret-authority/public/central-permit.pub.pem:ro
       - ${EDK_SECRET_AUTHORITY_ROOT:?Set EDK_SECRET_AUTHORITY_ROOT}/workload/service-data:/app/secret-authority/workload:ro
-    ports:
-      - "${EDK_DID_HOST_PORT:-18082}:8080"
     healthcheck: *edk-runtime-healthcheck-8080
 
   # Dedicated tenant blob and theme-data service. Branding bytes are kept on
   # their own durable volume and are never stored in the platform container.
   enterprise-blob:
     image: nexus.sphereon.com/edk-docker/service-data:${EDK_TAG:?Set EDK_TAG to the approved release tag}
+    entrypoint: ["/app/blob"]
     depends_on:
       tenant-postgres:
         condition: service_healthy
@@ -409,6 +398,7 @@ services:
       - tenant-db-net
     environment:
       <<: [*edk-common-env, *edk-tenant-db-env]
+      SPHEREON_CONFIG_LOCATION: /app/config/blob
       EDK_INTERNAL_CLIENT_SECRET: ${EDK_INTERNAL_CLIENT_SECRET_BLOB:?Run scripts/generate-compose-secrets.mjs}
       EXTERNAL_BASE_URL: http://enterprise-blob:8080
       REST_ENABLED: "true"
@@ -416,7 +406,7 @@ services:
       GRPC_ENABLED: "true"
       GRPC_PORT: "9090"
     volumes:
-      - ./config/blob.application.yml:/app/config/application.yml:ro
+      - ./config/blob.application.yml:/app/config/blob/application.yml:ro
       - ${EDK_SECRET_AUTHORITY_ROOT:?Set EDK_SECRET_AUTHORITY_ROOT}/public/central-permit.pub.pem:/app/secret-authority/public/central-permit.pub.pem:ro
       - ${EDK_SECRET_AUTHORITY_ROOT:?Set EDK_SECRET_AUTHORITY_ROOT}/workload/service-blob:/app/secret-authority/workload:ro
       - blob-store-data:/app/blobs
@@ -427,7 +417,8 @@ services:
   # OID4VCI issuer: serves the wallet-facing protocol surface, signs credentials
   # by routing KMS commands to tenant KMS.
   enterprise-issuer:
-    image: nexus.sphereon.com/edk-docker/enterprise-issuer:${EDK_TAG:?Set EDK_TAG to the approved release tag}
+    image: nexus.sphereon.com/edk-docker/edk-credentials:${EDK_TAG:?Set EDK_TAG to the approved release tag}
+    entrypoint: ["/app/issuer"]
     depends_on:
       tenant-postgres:
         condition: service_healthy
@@ -444,6 +435,7 @@ services:
       - tenant-db-net
     environment:
       <<: [*edk-common-env, *edk-tenant-db-env]
+      SPHEREON_CONFIG_LOCATION: /app/config/issuer
       EDK_INTERNAL_CLIENT_SECRET: ${EDK_INTERNAL_CLIENT_SECRET_ISSUER:?Run scripts/generate-compose-secrets.mjs}
       # The tenant authorization server and the verifier call issuer commands (invitation hooks and jobs) over gRPC.
       GRPC_ENABLED: "true"
@@ -452,17 +444,16 @@ services:
       EDK_PIPELINE_MASTER_KEK: ${EDK_PIPELINE_MASTER_KEK:?Run scripts/generate-compose-secrets.mjs}
       EDK_PIPELINE_BLIND_INDEX_KEY: ${EDK_PIPELINE_BLIND_INDEX_KEY:?Run scripts/generate-compose-secrets.mjs}
     volumes:
-      - ./config/issuer.application.yml:/app/config/application.yml:ro
+      - ./config/issuer.application.yml:/app/config/issuer/application.yml:ro
       - ${EDK_SECRET_AUTHORITY_ROOT:?Set EDK_SECRET_AUTHORITY_ROOT}/public/central-permit.pub.pem:/app/secret-authority/public/central-permit.pub.pem:ro
       - ${EDK_SECRET_AUTHORITY_ROOT:?Set EDK_SECRET_AUTHORITY_ROOT}/workload/service-oid4vci:/app/secret-authority/workload:ro
-    ports:
-      - "${EDK_ISSUER_HOST_PORT:-18084}:8080"
     healthcheck: *edk-runtime-healthcheck-8080
 
   # OID4VP verifier: serves the wallet-facing presentation surface, routes KMS
   # and DID commands.
   enterprise-verifier:
-    image: nexus.sphereon.com/edk-docker/enterprise-verifier:${EDK_TAG:?Set EDK_TAG to the approved release tag}
+    image: nexus.sphereon.com/edk-docker/edk-credentials:${EDK_TAG:?Set EDK_TAG to the approved release tag}
+    entrypoint: ["/app/verifier"]
     depends_on:
       tenant-postgres:
         condition: service_healthy
@@ -481,17 +472,16 @@ services:
       - tenant-db-net
     environment:
       <<: [*edk-common-env, *edk-tenant-db-env]
+      SPHEREON_CONFIG_LOCATION: /app/config/verifier
       EDK_INTERNAL_CLIENT_SECRET: ${EDK_INTERNAL_CLIENT_SECRET_VERIFIER:?Run scripts/generate-compose-secrets.mjs}
       # The tenant authorization server calls verifier commands (invitation hooks, interactive authorization) over gRPC.
       GRPC_ENABLED: "true"
       GRPC_PORT: "9090"
       EXTERNAL_BASE_URL: ${EDK_VERIFIER_EXTERNAL_BASE_URL:-http://localhost:18085}
     volumes:
-      - ./config/verifier.application.yml:/app/config/application.yml:ro
+      - ./config/verifier.application.yml:/app/config/verifier/application.yml:ro
       - ${EDK_SECRET_AUTHORITY_ROOT:?Set EDK_SECRET_AUTHORITY_ROOT}/public/central-permit.pub.pem:/app/secret-authority/public/central-permit.pub.pem:ro
       - ${EDK_SECRET_AUTHORITY_ROOT:?Set EDK_SECRET_AUTHORITY_ROOT}/workload/service-oid4vp:/app/secret-authority/workload:ro
-    ports:
-      - "${EDK_VERIFIER_HOST_PORT:-18085}:8080"
     healthcheck: *edk-runtime-healthcheck-8080
 
   # Platform admin console: a Next.js standalone app served under /admin-console on the

@@ -73,7 +73,9 @@ default:
 
    The platform receives the central private key and the workload public keys;
    each service container mounts only its own assertion private key plus the
-   central public key. The generated directory is ignored by Git.
+   central public key. The generated directory is ignored by Git. Run this
+   step once. Both generators refuse an existing destination. On retries,
+   keep the original directory and continue with the environment step.
 
 2. Fill the remaining secrets and copy the secret-authority coordinates into
    `.env`:
@@ -82,7 +84,8 @@ default:
    node ../scripts/generate-compose-secrets.mjs
    ```
 
-   The script only fills empty values. Rerunning it never rotates a credential.
+   The script appends missing variables and fills empty values. Rerunning
+   it keeps existing credentials. See the [complete list of secret names](native-deployment.md#compose-secrets-and-external-inputs).
 
 No external secret provider is required at startup. The baseline uses the
 persisted platform software KMS. Cloud key providers are optional and are
@@ -194,28 +197,19 @@ service receives it on the next start, then remove it again. Do not change
 source is refused until it is accepted through the migration API. A migration
 that fails only during planning retries on its own and does not need the flag.
 
-## 3a. Run the base stack (developer diagnostic only)
+## 3a. Single-instance diagnostics
 
-```bash
-docker compose -f docker-compose.yml up -d --remove-orphans
-```
+The base file keeps every listener inside the project networks. When a local
+operator needs fixed loopback ports for a single-instance test, use
 
-Compose pulls the published images and starts the full backing stack over plain
-HTTP on local host ports. This mode is only for local diagnostics before placing
-a gateway in front of the stack. Check that the containers are running:
+~~~bash
+docker compose -f docker-compose.yml -f docker-compose.loopback-probes.yml up -d
+docker compose -f docker-compose.yml -f docker-compose.loopback-probes.yml ps
+~~~
 
-```bash
-docker compose ps
-```
-
-The stack also starts an OpenTelemetry Collector and Jaeger. The service
-containers use the `otlp-all` telemetry preset by default, exporting traces and
-metrics to `otel-collector`; traces are available at `http://localhost:16686`.
-
-The base stack is for local diagnostics only. The administrative REST paths
-(`/api/.../v1`) are not protected by the base stack, so keep them on host
-loopback or a private network and do not use these ports in customer-facing
-instructions, smoke tests, or integrations.
+This also exposes Jaeger on loopback port 16686. Platform PostgreSQL, tenant
+KMS and application gRPC stay private. Remove this overlay before scaling.
+See [native capacity and rollout](native-deployment.md).
 
 ## 3b. Run behind the single-port gateway (single TLS port)
 
@@ -247,7 +241,7 @@ Then start the full enterprise stack behind the gateway.
 With the local certificate overlay:
 
 ```bash
-docker compose -f docker-compose.yml -f docker-compose.gateway.yml up -d --remove-orphans
+docker compose -f docker-compose.yml -f docker-compose.gateway.yml -f docker-compose.gateway-local-trust.yml up -d --remove-orphans
 ```
 
 With the Let's Encrypt overlay:
@@ -279,7 +273,7 @@ and `EDK_PLATFORM_BASE_DOMAIN` in `.env`:
 ```bash
 node ../scripts/generate-compose-secrets.mjs
 node ../scripts/render-federation-gateway.mjs --base-domain fed.example.com
-docker compose -f docker-compose.yml -f docker-compose.gateway.yml -f docker-compose.federation.yml up -d
+docker compose -f docker-compose.yml -f docker-compose.gateway.yml -f docker-compose.federation.yml -f docker-compose.gateway-local-trust.yml up -d
 ```
 
 Use your installation domain in the renderer. The generator adds two
@@ -303,7 +297,7 @@ rendering and enable their Compose profiles:
 
 ```bash
 node ../scripts/render-federation-gateway.mjs --base-domain fed.example.com --with-vdx-services --with-admin-console
-docker compose --profile vdx-services --profile admin-console -f docker-compose.yml -f docker-compose.gateway.yml -f docker-compose.federation.yml up -d
+docker compose --profile vdx-services --profile admin-console -f docker-compose.yml -f docker-compose.gateway.yml -f docker-compose.federation.yml -f docker-compose.gateway-local-trust.yml up -d
 ```
 
 With the VDX services, the tenant's credential issuers, verifiers and
@@ -323,14 +317,9 @@ different output using `--output <path>` and set
 `EDK_FEDERATION_GATEWAY_DYNAMIC` to that file's path, relative to `compose/`.
 Render with `--with-vdx-services` and `--with-admin-console` in this mode too if those profiles are enabled.
 
-For the local certificate gateway, set this in `.env` so tenant AS trusts the
-evaluation CA after its environment map is replaced by the overlay:
-
-```dotenv
-JAVA_TOOL_OPTIONS=-Djavax.net.ssl.trustStore=/app/certs/local-truststore.p12 -Djavax.net.ssl.trustStorePassword=changeit -Djavax.net.ssl.trustStoreType=PKCS12
-```
-
-Leave it unset with a publicly trusted certificate or shared edge.
+For the generated local CA, apply the local trust overlay last, after
+the federation overlay replaces the tenant AS environment. Publicly trusted
+certificates and shared edge deployments must omit local trust.
 
 The `oidfed` database is separate from the tenant workload database but lives
 on `tenant-postgres`. The platform owns its schema and migrates it; tenant AS
@@ -340,9 +329,9 @@ database with the overlay so it receives the new passwords and script mount,
 then create the database and roles before starting the platform:
 
 ```bash
-docker compose -f docker-compose.yml -f docker-compose.gateway.yml -f docker-compose.federation.yml up -d tenant-postgres
-docker compose -f docker-compose.yml -f docker-compose.gateway.yml -f docker-compose.federation.yml exec tenant-postgres sh /docker-entrypoint-initdb.d/20-oidfed-database.sh
-docker compose -f docker-compose.yml -f docker-compose.gateway.yml -f docker-compose.federation.yml up -d
+docker compose -f docker-compose.yml -f docker-compose.gateway.yml -f docker-compose.federation.yml -f docker-compose.gateway-local-trust.yml up -d tenant-postgres
+docker compose -f docker-compose.yml -f docker-compose.gateway.yml -f docker-compose.federation.yml -f docker-compose.gateway-local-trust.yml exec tenant-postgres sh /docker-entrypoint-initdb.d/20-oidfed-database.sh
+docker compose -f docker-compose.yml -f docker-compose.gateway.yml -f docker-compose.federation.yml -f docker-compose.gateway-local-trust.yml up -d
 ```
 
 Use the same overlay filenames and optional profile as your installation. The

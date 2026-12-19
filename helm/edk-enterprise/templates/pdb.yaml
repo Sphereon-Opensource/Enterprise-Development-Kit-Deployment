@@ -5,7 +5,6 @@
 {{- $verifiedHaRoles = $availability.verifiedHaRoles }}
 {{- end }}
 {{- $globalPdb := default dict .Values.pdb }}
-{{- $globalHpa := default dict .Values.hpa }}
 {{- range $name, $svc := .Values.services }}
 {{- if $svc.enabled }}
 {{- $svcPdb := default dict $svc.pdb }}
@@ -24,22 +23,17 @@
 {{- if and (hasKey $svc "replicas") (ne $svc.replicas nil) }}
 {{- $replicas = int $svc.replicas }}
 {{- end }}
-{{- $svcHpa := default dict $svc.hpa }}
-{{- $hpaEnabled := $globalHpa.enabled | default false }}
-{{- if and (hasKey $svcHpa "enabled") (ne $svcHpa.enabled nil) }}
-{{- $hpaEnabled = $svcHpa.enabled }}
+{{- $hpa := include "edk-enterprise.effectiveHpa" (dict "root" $ "name" $name "svc" $svc) | fromYaml }}
+{{- if $hpa.enabled }}
+{{- $replicas = int $hpa.minReplicas }}
 {{- end }}
-{{- $hpaMinReplicas := int ($globalHpa.minReplicas | default 2) }}
-{{- if and (hasKey $svcHpa "minReplicas") (ne $svcHpa.minReplicas nil) }}
-{{- $hpaMinReplicas = int $svcHpa.minReplicas }}
-{{- end }}
-{{- if or (gt $replicas 1) (and $hpaEnabled (gt $hpaMinReplicas 1)) }}
+{{- if gt $replicas 1 }}
 {{- $hasMinAvailable := false }}
 {{- $minAvailable := "" }}
 {{- if and (hasKey $svcPdb "minAvailable") (ne $svcPdb.minAvailable nil) }}
 {{- $hasMinAvailable = true }}
 {{- $minAvailable = $svcPdb.minAvailable }}
-{{- else if and (hasKey $globalPdb "minAvailable") (ne $globalPdb.minAvailable nil) }}
+{{- else if and (not (hasKey $svcPdb "maxUnavailable")) (hasKey $globalPdb "minAvailable") (ne $globalPdb.minAvailable nil) }}
 {{- $hasMinAvailable = true }}
 {{- $minAvailable = $globalPdb.minAvailable }}
 {{- end }}
@@ -48,7 +42,7 @@
 {{- if and (hasKey $svcPdb "maxUnavailable") (ne $svcPdb.maxUnavailable nil) }}
 {{- $hasMaxUnavailable = true }}
 {{- $maxUnavailable = $svcPdb.maxUnavailable }}
-{{- else if and (hasKey $globalPdb "maxUnavailable") (ne $globalPdb.maxUnavailable nil) }}
+{{- else if and (not (hasKey $svcPdb "minAvailable")) (hasKey $globalPdb "maxUnavailable") (ne $globalPdb.maxUnavailable nil) }}
 {{- $hasMaxUnavailable = true }}
 {{- $maxUnavailable = $globalPdb.maxUnavailable }}
 {{- end }}

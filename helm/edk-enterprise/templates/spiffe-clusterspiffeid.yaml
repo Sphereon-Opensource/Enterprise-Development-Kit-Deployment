@@ -6,7 +6,8 @@
 {{- end }}
 {{- range $name, $svc := .Values.services }}
 {{- if $svc.enabled }}
-{{- $row := include "edk-enterprise.serviceIdentity.role" (dict "root" $ "role" $name) | fromYaml }}
+{{- $roleName := include "edk-enterprise.serviceRoleName" $name }}
+{{- $row := include "edk-enterprise.serviceIdentity.role" (dict "root" $ "role" $roleName) | fromYaml }}
 {{- if $row.spiffeRole }}
 {{- $identity := dict "root" $ "name" $name }}
 {{- $sa := include "edk-enterprise.roleServiceAccountName" $identity }}
@@ -17,7 +18,7 @@ metadata:
   name: {{ printf "%s-%s" $.Release.Namespace (include "edk-enterprise.serviceName" $identity) }}
   labels:
     {{- include "edk-enterprise.labels" $ | nindent 4 }}
-    app.kubernetes.io/component: {{ $name }}
+    app.kubernetes.io/component: {{ $roleName }}
 spec:
   spiffeIDTemplate: {{ printf "spiffe://%s/ns/%s/role/%s" $spiffe.trustDomain $.Release.Namespace $row.spiffeRole | quote }}
   namespaceSelector:

@@ -1,0 +1,12 @@
+# Merge after the supported Traefik overlay and the compact profile.
+services:
+  traefik:
+    depends_on:
+      enterprise-verifier:
+        condition: service_healthy
+    volumes:
+      - type: bind
+        source: ${EDK_VERIFIER_GATEWAY_CONFIG:?Render the compact tenant routes first}
+        target: /etc/traefik/dynamic/dynamic.yml
+        read_only: true
+        bind: { create_host_path: false }

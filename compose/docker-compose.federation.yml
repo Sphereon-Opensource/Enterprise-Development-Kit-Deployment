@@ -60,7 +60,6 @@ services:
       EDK_KEYSTORE_PASSWORD: ${EDK_KEYSTORE_PASSWORD:?Run scripts/generate-compose-secrets.mjs}
       EDK_DEPLOYMENT_MODE: ${EDK_DEPLOYMENT_MODE:-prod}
       SPHEREON_LOG_LEVEL: ${SPHEREON_LOG_LEVEL:-INFO}
-      EDK_OWNER_INITIAL_CREDENTIAL: ${EDK_OWNER_INITIAL_CREDENTIAL}
       SECRET_AUTHORITY_SATELLITE_ASSERTION_SIGNING_KEY: ${SECRET_AUTHORITY_SATELLITE_ASSERTION_SIGNING_KEY:?Run scripts/generate-secret-authority-keys, then scripts/generate-compose-secrets.mjs}
       SECRET_AUTHORITY_SATELLITE_PERMIT_VERIFICATION_KEYS: ${SECRET_AUTHORITY_SATELLITE_PERMIT_VERIFICATION_KEYS:?Run scripts/generate-secret-authority-keys, then scripts/generate-compose-secrets.mjs}
       EDK_TENANT_DB_HOST: tenant-postgres
@@ -77,9 +76,7 @@ services:
       EDK_INTERNAL_CLIENT_SECRET_ISSUER: ${EDK_INTERNAL_CLIENT_SECRET_ISSUER:?Run scripts/generate-compose-secrets.mjs}
       FEDERATION_SESSION_ENCRYPTION_KEY: ${EDK_FEDERATION_SESSION_ENCRYPTION_KEY:?Run scripts/generate-compose-secrets.mjs}
       SERVER_REST_AUTH_TRUST_TENANT_REGISTRY_ISSUERS: "true"
-      # Optional local CA trust for the certificate gateway. Empty behind a
-      # publicly trusted edge, where /app/certs is deliberately not mounted.
-      JAVA_TOOL_OPTIONS: ${JAVA_TOOL_OPTIONS:-}
+      # For local evaluation only, merge the local CA overlay after this override.
       OIDF_DATASOURCE_URL: jdbc:postgresql://tenant-postgres:5432/oidfed
       OIDF_DATASOURCE_USER: oidfed_runtime
       OIDF_DATASOURCE_PASSWORD: ${EDK_OIDFED_RUNTIME_DB_PASSWORD:?Run scripts/generate-compose-secrets.mjs}

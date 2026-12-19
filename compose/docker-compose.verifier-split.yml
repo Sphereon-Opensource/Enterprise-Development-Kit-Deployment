@@ -1,0 +1,78 @@
+# Requires the operator's SPIFFE profile, including verifier SVID and private STS policy.
+# Select exactly one placement. The base install remains integrated.
+services:
+  enterprise-verifier:
+    image: &credentials nexus.sphereon.com/edk-docker/edk-credentials@${EDK_CREDENTIALS_IMAGE_DIGEST:?Pin the approved credentials image digest}
+    environment:
+      GRPC_AUTH_MODE: spiffe
+      SPIFFE_WORKLOAD_ROLE: verifier
+      SPIFFE_STS_ISSUER: spiffe://${SPIFFE_TRUST_DOMAIN:?Set the operator trust domain}/ns/${SPIFFE_NAMESPACE:?Set the workload namespace}/role/platform
+      EDK_INTERNAL_CLIENT_SECRET: ""
+      VERIFIER_BACKEND_PLACEMENT: engine
+      GRPC_ENABLED: "true"
+      TRANSPORT_SERVED_COMMANDS: "invitation-handler.*,oid4vp.iae.*,oid4vp.universal.*,oid4vp.backend.create,oid4vp.backend.status,oid4vp.backend.delete"
+
+  enterprise-verifier-api:
+    image: *credentials
+    entrypoint: ["/app/verifier-api"]
+    networks: [appnet, tenant-db-net]
+    depends_on:
+      tenant-postgres:
+        condition: service_healthy
+      enterprise-platform:
+        condition: service_healthy
+      enterprise-verifier:
+        condition: service_healthy
+    labels:
+      com.sphereon.spiffe.role: verifier-api
+      com.sphereon.spiffe.service: enterprise-verifier-api
+      com.sphereon.spiffe.image: edk-credentials
+    environment:
+      APP_PROFILE: container
+      PORT: "8080"
+      REST_PORT: "8080"
+      REST_ENABLED: "true"
+      GRPC_ENABLED: "false"
+      GRPC_AUTH_MODE: spiffe
+      SPHEREON_CONFIG_LOCATION: /app/config/verifier-api
+      EDK_DEPLOYMENT_MODE: ${EDK_DEPLOYMENT_MODE:-prod}
+      EDK_PLATFORM_BASE_DOMAIN: ${EDK_PLATFORM_BASE_DOMAIN:?Set the base domain}
+      EDK_PLATFORM_PUBLIC_URL: ${EDK_PLATFORM_EXTERNAL_BASE_URL:?Set the public platform issuer}
+      EDK_TRUST_TENANT_REGISTRY_ISSUERS: ${EDK_TRUST_TENANT_REGISTRY_ISSUERS:-true}
+      EDK_TENANT_DB_HOST: tenant-postgres
+      EDK_TENANT_DB_NAME: ${EDK_TENANT_DB_NAME:-tenant}
+      EDK_TENANT_DB_USERNAME: ${EDK_TENANT_RUNTIME_DB_USERNAME:-edk_tenant_runtime}
+      EDK_TENANT_DB_PASSWORD: ${EDK_TENANT_RUNTIME_DB_PASSWORD:?Run scripts/generate-compose-secrets.mjs}
+      EDK_SECRET_MANAGEMENT_TENANT_DB_PASSWORD: ${EDK_SECRET_MANAGEMENT_TENANT_DB_PASSWORD:?Run scripts/generate-compose-secrets.mjs}
+      EDK_SECRET_MANAGEMENT_RUNTIME_DB_PASSWORD: ${EDK_SECRET_MANAGEMENT_TENANT_RUNTIME_DB_PASSWORD:?Run scripts/generate-compose-secrets.mjs}
+      SPIFFE_TRUST_DOMAIN: ${SPIFFE_TRUST_DOMAIN:?Set the operator trust domain}
+      SPIFFE_NAMESPACE: ${SPIFFE_NAMESPACE:?Set the workload namespace}
+      SPIFFE_WORKLOAD_ROLE: verifier-api
+      SPIFFE_SVID_CERT_PATH: /run/spire/svids/svid.pem
+      SPIFFE_SVID_KEY_PATH: /run/spire/svids/svid_key.pem
+      SPIFFE_TRUST_BUNDLE_PATH: /run/spire/svids/svid_bundle.pem
+      SPIFFE_STS_ISSUER: &platform-id spiffe://${SPIFFE_TRUST_DOMAIN:?Set the operator trust domain}/ns/${SPIFFE_NAMESPACE:?Set the workload namespace}/role/platform
+      SPIFFE_EXPECTED_PLATFORM_SPIFFE_ID: *platform-id
+      SPIFFE_STS_URL: https://enterprise-platform:9443/internal/spiffe/sts/token
+      SPIFFE_STS_JWKS_PATH: /etc/spiffe-sts/jwks.json
+      VDX_SPIFFE_SKIP_STATIC_FIRST_PARTY_SECRETS: "true"
+      GRPC_CLIENT_EXPECTED_SERVER_SPIFFE_ID: *platform-id
+      GRPC_CLIENT_EXPECTED_SERVER_SPIFFE_IDS: enterprise-platform=spiffe://${SPIFFE_TRUST_DOMAIN:?Set the operator trust domain}/ns/${SPIFFE_NAMESPACE:?Set the workload namespace}/role/platform,enterprise-verifier=spiffe://${SPIFFE_TRUST_DOMAIN:?Set the operator trust domain}/ns/${SPIFFE_NAMESPACE:?Set the workload namespace}/role/verifier
+    volumes:
+      - ./config/verifier-api.application.yml:/app/config/verifier-api/application.yml:ro
+      - type: bind
+        source: ${EDK_SPIFFE_ROOT:?Mount the operator managed SPIFFE directory}/verifier-api
+        target: /run/spire/svids
+        read_only: true
+        bind: { create_host_path: false }
+      - type: bind
+        source: ${EDK_SPIFFE_ROOT:?Mount the operator managed SPIFFE directory}/sts/jwks.json
+        target: /etc/spiffe-sts/jwks.json
+        read_only: true
+        bind: { create_host_path: false }
+    healthcheck:
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/8080 && printf 'GET /ready HTTP/1.0\\r\\n\\r\\n' >&3 && head -n1 <&3 | grep -q ' 200 '"]
+      start_period: 60s
+      interval: 10s
+      timeout: 5s
+      retries: 12

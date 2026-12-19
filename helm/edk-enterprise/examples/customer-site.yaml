@@ -1,0 +1,44 @@
+# Copy this site file outside the chart. Set the approved tag, operator domain,
+# stable installation ID and installed GatewayClass. Never put secret values here.
+global:
+  imageTag: "REPLACE_WITH_APPROVED_TAG"
+  imagePullSecrets: [edk-registry-credentials]
+  platformBaseDomain: example.com
+gateway:
+  className: cilium
+platform:
+  onboarding:
+    deploymentId: replace-with-installation-id
+  bootstrap:
+    deploymentMode: prod
+
+# Defaults use separate in-namespace edk-platform-postgres and edk-tenant-postgres
+# Services and policy selectors. For external hosts also specify their reviewed
+# networkPolicy destinations. Databases must have separate Postgres role catalogs.
+database:
+  platform:
+    name: edk_platform
+  tenant:
+    name: edk_tenant
+
+# Names follow the Secret preparation steps in README.md. Each workload gets
+# its own signing material. Rotate Secret content without changing the names.
+serviceIdentity:
+  internalClientExistingSecret: &runtime edk-runtime-secrets
+keystore:
+  existingSecret: *runtime
+portalBff:
+  existingSecret: *runtime
+issuerPipeline:
+  existingSecret: edk-issuer-pipeline-secrets
+federationSessionEncryption:
+  existingSecret: edk-federation-session
+secretAuthority:
+  existingSecrets:
+    platform: edk-secret-authority-platform
+    tenant-kms: edk-secret-authority-tenant-kms
+    tenant-as: edk-secret-authority-tenant-as
+    did: edk-secret-authority-did
+    blob: edk-secret-authority-blob
+    issuer: edk-secret-authority-issuer
+    verifier: edk-secret-authority-verifier

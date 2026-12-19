@@ -4,6 +4,9 @@ shared Deployment environment. The enterprise images do not bake an
 application.yml, so every service with service-specific routing, persistence, or
 security policy receives an explicit base file here.
 */ -}}
+{{- define "edk-enterprise.issuerJobPolicy" -}}
+caller-command-restrictions: '[{"callerId":"{{ index .Values.serviceIdentity.clientIds "verifier" }}","tenantScoped":true,"allowedCommands":["invitation-job.service.submit-verification"]},{"callerId":"workflow-service","tenantScoped":true,"allowedCommands":["invitation-job.service.submit","invitation-job.service.get","invitation-job.service.held-rows","invitation-job.service.send","invitation-job.service.resolve","invitation-job.service.cancel"]}]'
+{{- end -}}
 {{- if and (eq (include "edk-enterprise.topologyMode" .) "distributed") .Values.services.did.enabled }}
 apiVersion: v1
 kind: ConfigMap
@@ -166,11 +169,17 @@ data:
 {{ include "edk-enterprise.authenticationAssuranceDefaults" . | indent 6 }}
       workload-trust-policy:
         trusted_service_ids:
+          {{- if .Values.integrations.walletRuntime.enabled }}
+          - {{ index .Values.serviceIdentity.serviceIds "service-email" | quote }}
+          {{- end }}
           - {{ index .Values.serviceIdentity.serviceIds "tenant-as" | quote }}
           - {{ index .Values.serviceIdentity.serviceIds "portal" | quote }}
           # The branding context of a rendered mail (theme.branding.resolve).
           - {{ index .Values.serviceIdentity.serviceIds "platform" | quote }}
         service_client_bindings:
+          {{- if .Values.integrations.walletRuntime.enabled }}
+          "[{{ index .Values.serviceIdentity.serviceIds "service-email" }}]": {{ index .Values.serviceIdentity.clientIds "service-email" | quote }}
+          {{- end }}
           "[{{ index .Values.serviceIdentity.serviceIds "tenant-as" }}]": {{ index .Values.serviceIdentity.clientIds "tenant-as" | quote }}
           "[{{ index .Values.serviceIdentity.serviceIds "portal" }}]": {{ index .Values.serviceIdentity.clientIds "portal" | quote }}
           "[{{ index .Values.serviceIdentity.serviceIds "platform" }}]": {{ index .Values.serviceIdentity.clientIds "platform" | quote }}
@@ -294,10 +303,6 @@ data:
 {{ include "edk-enterprise.openapiPublishedProductConfig" . | indent 4 }}
 {{ include "edk-enterprise.secretAuthoritySatelliteConfig" (dict "workloadId" (index .Values.serviceIdentity.serviceIds "issuer")) | indent 4 }}
 {{ include "edk-enterprise.secretManagementSatelliteDatabaseConfig" . | indent 4 }}
-    config:
-      providers:
-        platform-config-remote:
-          bootstrap-required-keyspaces: oauth2.servers,crypto.kms.roles,oid4vci
     server:
       service-identity:
         token-endpoint: {{ printf "http://%s:%v/token" (include "edk-enterprise.serviceName" (dict "root" . "name" "platform")) ((index .Values.services "platform").restPort) | quote }}
@@ -402,7 +407,15 @@ data:
       served-commands: "invitation-handler.*,invitation-job.service.submit,invitation-job.service.submit-verification,invitation-job.service.get,invitation-job.service.held-rows,invitation-job.service.send,invitation-job.service.resolve,invitation-job.service.cancel,oid4vci.issuer.iae-admit,oid4vci.issuer.grant-step,oid4vci.rest.create,oid4vci.rest.status,oid4vci.rest.delete"
       # Per-caller command ceilings, on gRPC and HTTP alike: the verifier submits verification jobs only (for an operator,
       # with a token delegated for that operator); the workflow worker runs the curated job steps only.
-      caller-command-restrictions: '[{"callerId":"{{ index .Values.serviceIdentity.clientIds "verifier" }}","tenantScoped":true,"allowedCommands":["invitation-job.service.submit-verification"]},{"callerId":"workflow-service","tenantScoped":true,"allowedCommands":["invitation-job.service.submit","invitation-job.service.get","invitation-job.service.held-rows","invitation-job.service.send","invitation-job.service.resolve","invitation-job.service.cancel"]}]'
+      {{- if .Values.integrations.portal.enabled }}
+      {{- $jobPolicy := include "edk-enterprise.issuerJobPolicy" . | fromYaml }}
+      {{- $rules := index $jobPolicy "caller-command-restrictions" | mustFromJson }}
+      {{- $offer := list "oid4vci.rest.create" "oid4vci.rest.status" "oid4vci.rest.delete" }}
+      {{- $rules = append $rules (dict "callerId" .Values.serviceIdentity.clientIds.portal "tenantScoped" true "allowedCommands" $offer) }}
+      "caller-command-restrictions": {{ $rules | toJson | quote }}
+      {{- else }}
+{{ include "edk-enterprise.issuerJobPolicy" . | indent 6 }}
+      {{- end }}
       routing:
         configScope: APP
         modules:
@@ -442,10 +455,8 @@ data:
               mac: *issuerTenantKmsGrpcRoute
               encryption: *issuerTenantKmsGrpcRoute
               ecdh: *issuerTenantKmsGrpcRoute
-          oauth2:
-            target: SERVER
-            transport: HTTP
-            endpoint: {{ printf "http://%s:%v" (include "edk-enterprise.serviceName" (dict "root" . "name" "tenant-as")) ((index .Values.services "tenant-as").restPort) | quote }}
+          # JWT verification and issuer metadata discovery run here. The AS bridge sends
+          # pre-authorized code registration and token introspection to tenant-AS.
           "[oauth2-as-admin]":
             target: SERVER
             transport: HTTP
@@ -522,6 +533,9 @@ data:
           deferred: *tenantDatabaseKv
           notifications: *tenantDatabaseKv
           credential-request-identities: *tenantDatabaseKv
+          # Correlated offer creation must claim idempotency before returning the offer.
+          rest:
+            sessions: *tenantDatabaseKv
         blob:
           metadata: *tenantDatabaseKv
 ---
@@ -539,10 +553,6 @@ data:
 {{ include "edk-enterprise.openapiPublishedProductConfig" . | indent 4 }}
 {{ include "edk-enterprise.secretAuthoritySatelliteConfig" (dict "workloadId" (index .Values.serviceIdentity.serviceIds "verifier")) | indent 4 }}
 {{ include "edk-enterprise.secretManagementSatelliteDatabaseConfig" . | indent 4 }}
-    config:
-      providers:
-        platform-config-remote:
-          bootstrap-required-keyspaces: oauth2.servers,crypto.kms.roles,oid4vp
     server:
       service-identity:
         token-endpoint: {{ printf "http://%s:%v/token" (include "edk-enterprise.serviceName" (dict "root" . "name" "platform")) ((index .Values.services "platform").restPort) | quote }}
@@ -560,6 +570,11 @@ data:
         tenant-bound-client-id: true
         audience: {{ include "edk-enterprise.serviceAudience" (dict "root" . "name" "platform") | quote }}
         allowed-audiences: {{ printf "%s,%s" (include "edk-enterprise.serviceAudience" (dict "root" . "name" "tenant-kms")) (include "edk-enterprise.serviceAudience" (dict "root" . "name" "issuer")) | quote }}
+    {{- if (index .Values.services "did").enabled }}
+    east-west:
+      tenant-did:
+        base-url: {{ printf "http://%s:%v" (include "edk-enterprise.serviceName" (dict "root" . "name" "did")) ((index .Values.services "did").restPort) | quote }}
+    {{- end }}
     security:
 {{ include "edk-enterprise.authenticationAssuranceDefaults" . | indent 6 }}
       workload-trust-policy:
@@ -573,6 +588,9 @@ data:
           - {{ index .Values.serviceIdentity.serviceIds "portal" | quote }}
           # The platform executes verification templates for case evidence and reads the request's status.
           - {{ index .Values.serviceIdentity.serviceIds "platform" | quote }}
+          {{- if eq (include "edk-enterprise.verifierSplitActive" .) "true" }}
+          - "service-oid4vp-api"
+          {{- end }}
         service_client_bindings:
           "[{{ index .Values.serviceIdentity.serviceIds "tenant-kms" }}]": {{ index .Values.serviceIdentity.clientIds "tenant-kms" | quote }}
           "[{{ index .Values.serviceIdentity.serviceIds "did" }}]": {{ index .Values.serviceIdentity.clientIds "did" | quote }}
@@ -581,6 +599,9 @@ data:
           "[{{ index .Values.serviceIdentity.serviceIds "tenant-as" }}]": {{ index .Values.serviceIdentity.clientIds "tenant-as" | quote }}
           "[{{ index .Values.serviceIdentity.serviceIds "portal" }}]": {{ index .Values.serviceIdentity.clientIds "portal" | quote }}
           "[{{ index .Values.serviceIdentity.serviceIds "platform" }}]": {{ index .Values.serviceIdentity.clientIds "platform" | quote }}
+          {{- if eq (include "edk-enterprise.verifierSplitActive" .) "true" }}
+          "[service-oid4vp-api]": "verifier-api-service"
+          {{- end }}
     # Hook commands (invitation-handler.*) are accepted only from the invitation owner, tenant-AS. The caller's token
     # is for this host's audience.
     invitation:
@@ -602,8 +623,20 @@ data:
             id: software
             password: ${env:EDK_KEYSTORE_PASSWORD}
             path: "{tempDir}/edk-verify-keystore.p12"
+    {{- $rules := list }}
+    {{- if .Values.integrations.workflow.enabled }}
+    {{- $case := list "oid4vp.verifier.template-execute" "oid4vp.universal.status" }}
+    {{- $rules = append $rules (dict "callerId" .Values.serviceIdentity.clientIds.platform "tenantScoped" true "allowedCommands" $case) }}
+    {{- end }}
+    {{- if .Values.integrations.portal.enabled }}
+    {{- $portal := list "oid4vp.verifier.template-get" "oid4vp.verifier.template-execute" "oid4vp.universal.create" "oid4vp.universal.status" "oid4vp.universal.delete" }}
+    {{- $rules = append $rules (dict "callerId" .Values.serviceIdentity.clientIds.portal "tenantScoped" true "allowedCommands" $portal) }}
+    {{- end }}
     transport:
-      served-commands: "invitation-handler.*"
+      served-commands: {{ include "edk-enterprise.verifierServedCommands" . | quote }}
+      {{- if $rules }}
+      "caller-command-restrictions": {{ $rules | toJson | quote }}
+      {{- end }}
       routing:
         # The verifier is a route-only satellite. Keep its tenant-KMS and trust
         # destinations fixed by deployment configuration so tenant/principal
@@ -708,6 +741,117 @@ data:
             type: KvStoreConfig
             backendId: database
             scopeBinding: TENANT
+---
+{{- end }}
+{{- if eq (include "edk-enterprise.verifierSplitActive" .) "true" }}
+{{- $tenantDb := .Values.database.tenant }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "edk-enterprise.fullname" . }}-verifier-api-config
+  labels:
+    {{- include "edk-enterprise.labels" . | nindent 4 }}
+    app.kubernetes.io/component: verifier-api
+data:
+  application.yml: |
+    # Protected verifier backend only. The API has no issuer, KMS or platform database.
+    server:
+      rest:
+        port: {{ .Values.services.verifierApi.restPort }}
+        auth:
+          enabled: {{ .Values.auth.enabled }}
+          platform-issuer: ${env:EDK_PLATFORM_PUBLIC_URL}
+          platform-jwks-uri: {{ printf "http://%s:%v/.well-known/jwks.json" (include "edk-enterprise.serviceName" (dict "root" . "name" "platform")) ((index .Values.services "platform").restPort) | quote }}
+          self-jwks-base-url: {{ printf "http://%s:%v" (include "edk-enterprise.serviceName" (dict "root" . "name" "tenant-as")) ((index .Values.services "tenant-as").restPort) | quote }}
+          expected-audience: {{ include "edk-enterprise.serviceAudience" (dict "root" . "name" "verifier") | quote }}
+          trust-tenant-registry-issuers: ${env:EDK_TRUST_TENANT_REGISTRY_ISSUERS:true}
+          anonymous-path-prefixes: /health,/ready
+      service-identity:
+        client-id: verifier-api-service
+        audience: {{ include "edk-enterprise.serviceAudience" (dict "root" . "name" "platform") | quote }}
+        allowed-audiences: {{ include "edk-enterprise.serviceAudience" (dict "root" . "name" "verifier") | quote }}
+        delegation:
+          enabled: true
+    sphereon:
+      service:
+        id: service-oid4vp-api
+    transport:
+      grpc:
+        enabled: false
+      routing:
+        configScope: APP
+        modules:
+          platform: &platformRoute
+            target: SERVER
+            transport: GRPC
+            endpoint: {{ printf "grpc://%s:%v" (include "edk-enterprise.serviceName" (dict "root" . "name" "platform")) .Values.grpc.port | quote }}
+            serviceTokenAudience: {{ include "edk-enterprise.serviceAudience" (dict "root" . "name" "platform") | quote }}
+            preferServiceTokenOverSessionBearer: true
+          application: *platformRoute
+    config:
+      providers:
+        platform-config-remote:
+          enabled: {{ .Values.config.providers.platformConfigRemote.enabled }}
+        tenant-config-db:
+          enabled: {{ .Values.config.providers.tenantConfigDb.enabled }}
+    license:
+      command-enforcement:
+        enabled: {{ .Values.license.commandEnforcement.enabled }}
+        missing-descriptor-mode: {{ .Values.license.commandEnforcement.missingDescriptorMode }}
+      {{- if .Values.license.installationId }}
+      installation-id: {{ .Values.license.installationId | quote }}
+      {{- end }}
+      gate:
+        service-role: {{ index .Values.license.serviceRoles "verifier" | quote }}
+    database:
+      app:
+        default:
+          dialect: {{ .Values.database.dialect }}
+          isolation: shared
+          host: {{ $tenantDb.host }}
+          port: {{ $tenantDb.port }}
+          database: {{ $tenantDb.name }}
+          username: ${env:EDK_TENANT_DB_USERNAME}
+          password: ${env:EDK_TENANT_DB_PASSWORD}
+        secret-management-tenant:
+          dialect: {{ .Values.database.dialect }}
+          isolation: shared
+          host: {{ $tenantDb.host }}
+          port: {{ $tenantDb.port }}
+          database: {{ $tenantDb.name }}
+          username: secret_management_tenant_serving
+          password: ${env:EDK_SECRET_MANAGEMENT_TENANT_DB_PASSWORD}
+          pool:
+            dedicated-pool: true
+        secret-management-runtime:
+          dialect: {{ .Values.database.dialect }}
+          isolation: shared
+          host: {{ $tenantDb.host }}
+          port: {{ $tenantDb.port }}
+          database: {{ $tenantDb.name }}
+          username: secret_management_runtime
+          password: ${env:EDK_SECRET_MANAGEMENT_RUNTIME_DB_PASSWORD}
+          pool:
+            dedicated-pool: true
+      tenants:
+        default:
+          dialect: {{ .Values.database.dialect }}
+          isolation: {{ $tenantDb.isolation }}
+          schema-pattern: {{ $tenantDb.schemaPattern | quote }}
+          host: {{ $tenantDb.host }}
+          port: {{ $tenantDb.port }}
+          database: {{ $tenantDb.name }}
+          username: ${env:EDK_TENANT_DB_USERNAME}
+          password: ${env:EDK_TENANT_DB_PASSWORD}
+    tenant:
+      resolution:
+        remote: true
+        platform:
+          base-domain: {{ .Values.global.platformBaseDomain | quote }}
+          subdomain:
+            enabled: true
+        custom-domain:
+          enabled: true
 ---
 {{- end }}
 {{- if and (eq (include "edk-enterprise.topologyMode" .) "distributed") (index .Values.services "wallet-unit").enabled }}

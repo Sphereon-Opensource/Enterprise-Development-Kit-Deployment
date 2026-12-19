@@ -1,0 +1,12 @@
+# Persistent native alternative to --scale enterprise-verifier=3.
+# Inherit the exact readiness, release pin and outbox safety contract.
+services:
+  enterprise-issuer:
+    extends:
+      file: docker-compose.verifier-ha.yml
+      service: enterprise-issuer
+  enterprise-verifier:
+    extends:
+      file: docker-compose.verifier-ha.yml
+      service: enterprise-verifier
+    scale: 3

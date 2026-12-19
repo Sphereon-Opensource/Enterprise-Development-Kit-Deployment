@@ -1,0 +1,98 @@
+# Protected verifier backend only. The API has no issuer, KMS or platform database.
+server:
+  rest:
+    port: 8080
+    auth:
+      enabled: true
+      platform-issuer: ${env:EDK_PLATFORM_PUBLIC_URL}
+      platform-jwks-uri: http://enterprise-platform:18080/.well-known/jwks.json
+      self-jwks-base-url: http://enterprise-tenant-as:18083
+      expected-audience: enterprise-verifier
+      trust-tenant-registry-issuers: ${env:EDK_TRUST_TENANT_REGISTRY_ISSUERS:true}
+      anonymous-path-prefixes: /health,/ready
+  service-identity:
+    client-id: verifier-api-service
+    audience: enterprise-platform
+    allowed-audiences: enterprise-verifier
+    delegation:
+      enabled: true
+sphereon:
+  service:
+    id: service-oid4vp-api
+transport:
+  grpc:
+    enabled: false
+  routing:
+    configScope: APP
+    modules:
+      platform: &platformRoute
+        target: SERVER
+        transport: GRPC
+        endpoint: grpc://enterprise-platform:9090
+        serviceTokenAudience: enterprise-platform
+        preferServiceTokenOverSessionBearer: true
+      application: *platformRoute
+config:
+  providers:
+    platform-config-remote:
+      enabled: true
+    tenant-config-db:
+      enabled: false
+license:
+  command-enforcement:
+    enabled: true
+    missing-descriptor-mode: warn
+  # Optional explicit pin. Leave blank for first-run setup; the verified
+  # protected license bundle supplies the installation binding.
+  installation-id: ${env:EDK_INSTALLATION_ID:}
+  gate:
+    service-role: enterprise-verifier
+database:
+  app:
+    default:
+      dialect: postgresql
+      isolation: shared
+      host: ${env:EDK_TENANT_DB_HOST}
+      port: 5432
+      database: ${env:EDK_TENANT_DB_NAME}
+      username: ${env:EDK_TENANT_DB_USERNAME}
+      password: ${env:EDK_TENANT_DB_PASSWORD}
+    secret-management-tenant:
+      dialect: postgresql
+      isolation: shared
+      host: ${env:EDK_TENANT_DB_HOST}
+      port: 5432
+      database: ${env:EDK_TENANT_DB_NAME}
+      username: secret_management_tenant_serving
+      password: ${env:EDK_SECRET_MANAGEMENT_TENANT_DB_PASSWORD}
+      pool:
+        dedicated-pool: true
+    secret-management-runtime:
+      dialect: postgresql
+      isolation: shared
+      host: ${env:EDK_TENANT_DB_HOST}
+      port: 5432
+      database: ${env:EDK_TENANT_DB_NAME}
+      username: secret_management_runtime
+      password: ${env:EDK_SECRET_MANAGEMENT_RUNTIME_DB_PASSWORD}
+      pool:
+        dedicated-pool: true
+  tenants:
+    default:
+      dialect: postgresql
+      isolation: schema
+      schema-pattern: "tenant_{id}"
+      host: ${env:EDK_TENANT_DB_HOST}
+      port: 5432
+      database: ${env:EDK_TENANT_DB_NAME}
+      username: ${env:EDK_TENANT_DB_USERNAME}
+      password: ${env:EDK_TENANT_DB_PASSWORD}
+tenant:
+  resolution:
+    remote: true
+    platform:
+      base-domain: ${env:EDK_PLATFORM_BASE_DOMAIN}
+      subdomain:
+        enabled: true
+    custom-domain:
+      enabled: true

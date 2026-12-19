@@ -1,7 +1,7 @@
 # Single-port gateway overlay for the EDK enterprise stack.
 #
 # Merge this with the base compose to run the whole stack behind one TLS port.
-# The base file's loopback host ports are local diagnostics only. This overlay
+# Only the gateway publishes public host ports. This overlay
 # adds a Traefik v3 reverse proxy that terminates TLS on 443, redirects 80 to
 # 443, preserves the inbound Host header, and fans backing workloads out by host
 # and path. Tenant identity is the Host, so the customer-facing origins are
@@ -9,7 +9,7 @@
 #
 # Usage:
 #   1. scripts/gen-local-wildcard-cert.(sh|ps1)   # one time, for local evaluation
-#   2. docker compose -f docker-compose.yml -f docker-compose.gateway.yml up -d
+#   2. docker compose -f docker-compose.yml -f docker-compose.gateway.yml -f docker-compose.gateway-local-trust.yml up -d
 #
 # Base domain is required through EDK_PLATFORM_BASE_DOMAIN. For local evaluation,
 # select the explicit localtest switch in the launcher to use saas.localtest.me.
@@ -68,14 +68,6 @@ services:
       <<: *edk-gateway-public-env
       EXTERNAL_BASE_URL: *edk-gateway-platform-public-url
       ONBOARDING_UI_BASE_URL: *edk-gateway-platform-public-url
-      # LOCAL-EVALUATION-ONLY: trust the local CA so the platform accepts the
-      # gateway certificate when it resolves its own AS JWKS over TLS. For
-      # production with a publicly-trusted certificate, remove this line and the
-      # certs volume mount below.
-      JAVA_TOOL_OPTIONS: "-Djavax.net.ssl.trustStore=/app/certs/local-truststore.p12 -Djavax.net.ssl.trustStorePassword=changeit -Djavax.net.ssl.trustStoreType=PKCS12"
-    volumes:
-      # LOCAL-EVALUATION-ONLY: remove for production with a publicly-trusted cert.
-      - ./gateway/certs:/app/certs:ro
     healthcheck:
       test: ["CMD", "bash", "-c", "(exec 3<>/dev/tcp/127.0.0.1/18080 && printf 'GET /health HTTP/1.0\\r\\nHost: platform.${EDK_PLATFORM_BASE_DOMAIN:?EDK_PLATFORM_BASE_DOMAIN must be set explicitly}\\r\\n\\r\\n' >&3 && head -n1 <&3 | grep -Eq ' (200|503) ') || (exec 4<>/dev/tcp/127.0.0.1/18080 && printf 'GET /api/platform/setup/v1/status HTTP/1.0\\r\\nHost: platform.${EDK_PLATFORM_BASE_DOMAIN:?EDK_PLATFORM_BASE_DOMAIN must be set explicitly}\\r\\n\\r\\n' >&4 && head -n1 <&4 | grep -Eq ' (200|404) ')"]
       interval: 5s
@@ -85,37 +77,22 @@ services:
 
   # Tenant authorization server backing workload. Public tenant issuers are
   # created as tenant public-endpoint bindings during onboarding. It validates
-  # bearer tokens, so it carries the local CA truststore for evaluation.
+  # bearer tokens against the installed issuer.
   enterprise-tenant-as:
     environment:
       <<: *edk-gateway-public-env
-      # LOCAL-EVALUATION-ONLY: remove for production with a publicly-trusted cert.
-      JAVA_TOOL_OPTIONS: "-Djavax.net.ssl.trustStore=/app/certs/local-truststore.p12 -Djavax.net.ssl.trustStorePassword=changeit -Djavax.net.ssl.trustStoreType=PKCS12"
-    volumes:
-      # LOCAL-EVALUATION-ONLY: remove for production with a publicly-trusted cert.
-      - ./gateway/certs:/app/certs:ro
 
   # Tenant KMS has no public ingress, but it validates per-tenant tokens and
-  # fetches each tenant's JWKS over TLS, so it carries the local CA truststore.
+  # fetches each tenant's JWKS over TLS.
   enterprise-tenant-kms:
     environment:
       <<: *edk-gateway-public-env
-      # LOCAL-EVALUATION-ONLY: remove for production with a publicly-trusted cert.
-      JAVA_TOOL_OPTIONS: "-Djavax.net.ssl.trustStore=/app/certs/local-truststore.p12 -Djavax.net.ssl.trustStorePassword=changeit -Djavax.net.ssl.trustStoreType=PKCS12"
-    volumes:
-      # LOCAL-EVALUATION-ONLY: remove for production with a publicly-trusted cert.
-      - ./gateway/certs:/app/certs:ro
 
   # Blob resolves tenant routing and serves theme/assets using the platform
-  # workload issuer, so it needs the same public issuer and evaluation CA.
+  # workload issuer, so it needs the same public issuer.
   enterprise-blob:
     environment:
       <<: *edk-gateway-public-env
-      # LOCAL-EVALUATION-ONLY: remove for production with a publicly-trusted cert.
-      JAVA_TOOL_OPTIONS: "-Djavax.net.ssl.trustStore=/app/certs/local-truststore.p12 -Djavax.net.ssl.trustStorePassword=changeit -Djavax.net.ssl.trustStoreType=PKCS12"
-    volumes:
-      # LOCAL-EVALUATION-ONLY: remove for production with a publicly-trusted cert.
-      - ./gateway/certs:/app/certs:ro
 
   # DID backing workload. Tenant DID resolution and did.json are reached through
   # https://{tenant}.<base-domain>/ gateway routes, not by calling this
@@ -126,11 +103,6 @@ services:
       # Clear the direct-port fallback in gateway mode. Tenant public URLs are
       # resolved from the inbound Host and active public-endpoint bindings.
       EXTERNAL_BASE_URL: ""
-      # LOCAL-EVALUATION-ONLY: remove for production with a publicly-trusted cert.
-      JAVA_TOOL_OPTIONS: "-Djavax.net.ssl.trustStore=/app/certs/local-truststore.p12 -Djavax.net.ssl.trustStorePassword=changeit -Djavax.net.ssl.trustStoreType=PKCS12"
-    volumes:
-      # LOCAL-EVALUATION-ONLY: remove for production with a publicly-trusted cert.
-      - ./gateway/certs:/app/certs:ro
 
   # OID4VCI issuer backing workload. The protocol surface is reached through
   # https://{tenant}.<base-domain>/ gateway routes.
@@ -140,11 +112,6 @@ services:
       # Clear the direct-port fallback in gateway mode. Runtime issuer metadata
       # and offer URLs are resolved from the tenant public-endpoint binding.
       EXTERNAL_BASE_URL: ""
-      # LOCAL-EVALUATION-ONLY: remove for production with a publicly-trusted cert.
-      JAVA_TOOL_OPTIONS: "-Djavax.net.ssl.trustStore=/app/certs/local-truststore.p12 -Djavax.net.ssl.trustStorePassword=changeit -Djavax.net.ssl.trustStoreType=PKCS12"
-    volumes:
-      # LOCAL-EVALUATION-ONLY: remove for production with a publicly-trusted cert.
-      - ./gateway/certs:/app/certs:ro
 
   # OID4VP verifier backing workload. The presentation surface is reached
   # through https://{tenant}.<base-domain>/ gateway routes.
@@ -154,11 +121,6 @@ services:
       # Clear the direct-port fallback in gateway mode. Runtime verifier request
       # URLs are resolved from the tenant public-endpoint binding.
       EXTERNAL_BASE_URL: ""
-      # LOCAL-EVALUATION-ONLY: remove for production with a publicly-trusted cert.
-      JAVA_TOOL_OPTIONS: "-Djavax.net.ssl.trustStore=/app/certs/local-truststore.p12 -Djavax.net.ssl.trustStorePassword=changeit -Djavax.net.ssl.trustStoreType=PKCS12"
-    volumes:
-      # LOCAL-EVALUATION-ONLY: remove for production with a publicly-trusted cert.
-      - ./gateway/certs:/app/certs:ro
 
   # Canonical platform origin anchors the full operator console. The exact
   # gateway hop supplies instance-origin candidates; the backend registry still

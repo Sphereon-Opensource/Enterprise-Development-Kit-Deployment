@@ -15,6 +15,7 @@ roles:
       - tenant-as
       - workflow
       - portal
+      - service-email
     grpcReceiver: true
     peersIn:
       - workflow
@@ -33,6 +34,8 @@ roles:
       - admin-console-tenant
       - federation-console
       - federation-console-tenant
+      - service-email
+      - business-wallet-runtime
     peersOut:
       - workflow
       - portal
@@ -43,6 +46,7 @@ roles:
       - issuer
       - verifier
       - wallet-onboarding
+      - service-email
   tenant-kms:
     kind: satellite
     spiffeRole: tenant-kms
@@ -91,6 +95,7 @@ roles:
       - verifier
       - blob
       - service-email
+      - wallet-unit
     grpcReceiver: true
     peersIn:
       - workflow
@@ -105,6 +110,8 @@ roles:
       - admin-console-tenant
       - federation-console
       - federation-console-tenant
+      - wallet-unit
+      - wallet-interaction
     peersOut:
       - platform
       - tenant-kms
@@ -112,6 +119,7 @@ roles:
       - issuer
       - verifier
       - service-email
+      - wallet-unit
   workflow:
     kind: satellite
     clientId: workflow-service
@@ -231,6 +239,24 @@ roles:
       - platform
       - wallet-interaction
       - business-wallet-runtime
+  # Opt-in REST adapter. Metadata alone creates no receiver, peer admission or STS grant.
+  # The external user audience stays with verifier. This identity is for the attested source.
+  verifier-api:
+    kind: satellite
+    spiffeRole: verifier-api
+    targetImage: edk-credentials
+    entrypoint: /app/verifier-api
+    clientId: verifier-api-service
+    serviceId: service-oid4vp-api
+    receiverAudience: enterprise-verifier-api
+    defaultStsAudience: platform
+    extraStsAudiences:
+      - verifier
+    grpcReceiver: false
+    peersIn: []
+    peersOut:
+      - platform
+      - verifier
   verifier:
     kind: satellite
     spiffeRole: verifier
@@ -277,6 +303,7 @@ roles:
       - tenant-as
       - admin-console
       - admin-console-tenant
+      - service-email
     peersOut:
       - tenant-kms
       - tenant-as
@@ -294,16 +321,19 @@ roles:
       - wallet-onboarding
       - tenant-kms
       - business-wallet-runtime
+      - tenant-as
     grpcReceiver: true
     peersIn:
       - wallet-interaction
       - wallet-onboarding
       - business-wallet-runtime
+      - tenant-as
     peersOut:
       - platform
       - wallet-onboarding
       - tenant-kms
       - business-wallet-runtime
+      - tenant-as
   wallet-interaction:
     kind: satellite
     spiffeRole: wallet-interaction
@@ -318,6 +348,7 @@ roles:
       - tenant-kms
       - wallet-unit
       - business-wallet-runtime
+      - tenant-as
     grpcReceiver: true
     peersIn:
       - issuer
@@ -330,6 +361,7 @@ roles:
       - tenant-kms
       - platform
       - business-wallet-runtime
+      - tenant-as
   wallet-onboarding:
     kind: satellite
     spiffeRole: wallet-onboarding
@@ -353,6 +385,7 @@ roles:
       - admin-console-tenant
       - wallet-interaction
       - business-wallet-runtime
+      - wallet-unit
     peersOut:
       - platform
       - tenant-kms
@@ -361,22 +394,26 @@ roles:
       - wallet-interaction
       - business-wallet-runtime
       - service-email
-  # Notification host for invitation and onboarding mail. A receiver only: it holds no client of its own.
+  # Private HTTP delivery also resolves tenant context and mail branding on platform and blob.
   service-email:
     kind: satellite
     spiffeRole: delivery
     targetImage: vdx-messaging
     entrypoint: /app/delivery
-    clientId: null
+    clientId: email-service
     serviceId: service-email
     receiverAudience: service-email
-    defaultStsAudience: null
-    extraStsAudiences: []
+    defaultStsAudience: platform
+    extraStsAudiences:
+      - blob
     grpcReceiver: false
     peersIn:
       - tenant-as
       - wallet-onboarding
-    peersOut: []
+      - platform
+    peersOut:
+      - platform
+      - blob
   admin-console:
     kind: bff
     clientId: admin-console-portal-bff

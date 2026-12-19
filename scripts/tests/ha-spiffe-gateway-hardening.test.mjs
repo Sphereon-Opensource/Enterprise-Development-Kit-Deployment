@@ -243,6 +243,7 @@ test('D7 (edk-enterprise): PDB and HPA are disabled by default and strictly gate
 
   const clearedOptIn = helmTemplate(edkChart, [
     ...edkBaseArgs,
+    '--set-json', 'availability.verifiedHaRoles=["verifier"]',
     '-f', resolve(edkChart, 'examples/verifier-ha-values.yaml'),
   ])
   assert.equal(clearedOptIn.ok, true, clearedOptIn.stderr)
@@ -456,6 +457,23 @@ test('C2 (edk-enterprise): reject shared database credentials and shared Postgre
   assert.match(sameServer.stderr, /separate PostgreSQL role catalogs/)
 })
 
+function assertBootstrapGrants(dep) {
+  const [, value] = dep.match(/name:\s*SPIFFE_STS_BINDINGS\s*\n\s*value:\s*"([^"]+)"/)
+  const rows = value.split(';').map(row => row.split('|'))
+  assert.equal(rows.length, 6)
+  assert.deepEqual(rows.map(([uri]) => uri.split('/').at(-1)).sort(), ['blob', 'did', 'issuer', 'tenant-as', 'tenant-kms', 'verifier'])
+  for (const [uri, client, audience, commands, tenants, delegated, subject] of rows) {
+    const role = uri.split('/').at(-1)
+    assert.equal(client, (role === 'tenant-kms' ? 'kms' : role) + '-service')
+    assert.deepEqual([audience, tenants, delegated, subject], ['enterprise-platform', 'platform,default', 'false', 'true'])
+    const approved = ['platform.config.get', 'platform.tenant.resolve', 'application.license.get-effective',
+      'application.license.get-envelope', 'platform.service-registration.register',
+      'platform.installation-features.get', 'platform.tenant.watch-invalidations', 'platform.tenant-endpoint.list']
+    if (['blob','issuer','tenant-as','verifier'].includes(role)) approved.push('platform.tenant.list-workloads')
+    assert.deepEqual(commands.split(',').sort(), approved.sort())
+  }
+}
+
 test('B2 (edk-enterprise & vdx-service): SPIFFE mode renders spiffe-helper sidecar, read-only /run/spire/svids mount, SPIFFE_STS_URL, and platform SPIFFE_STS_BINDINGS', () => {
   const edkSpiffe = helmTemplate(edkChart, [
     ...edkBaseArgs,
@@ -473,7 +491,7 @@ test('B2 (edk-enterprise & vdx-service): SPIFFE mode renders spiffe-helper sidec
     assert.match(dep, /- name:\s*spiffe-svids\s*\n\s*emptyDir:\s*\{\}/, `${role} must define spiffe-svids emptyDir volume`)
     assert.match(dep, /name:\s*SPIFFE_STS_URL\s*\n\s*value:\s*"https:\/\//, `${role} must emit SPIFFE_STS_URL`)
     if (role === 'platform') {
-      assert.ok(dep.includes('/role/blob|blob-service|enterprise-platform|platform.config.get|'))
+      assertBootstrapGrants(dep)
       assert.ok(!dep.includes('|platform.config.read|'))
       assert.match(dep, /name:\s*SPIFFE_STS_BINDINGS\s*\n\s*value:\s*"spiffe:\/\/example\.org\//, 'platform must emit SPIFFE_STS_BINDINGS')
     }
@@ -495,7 +513,7 @@ test('B2 (edk-enterprise & vdx-service): SPIFFE mode renders spiffe-helper sidec
     assert.match(dep, /- name:\s*spiffe-svids\s*\n\s*emptyDir:\s*\{\}/, `vdx-service ${role} must define spiffe-svids emptyDir volume`)
     assert.match(dep, /name:\s*SPIFFE_STS_URL\s*\n\s*value:\s*"https:\/\//, `vdx-service ${role} must emit SPIFFE_STS_URL`)
     if (role === 'platform') {
-      assert.ok(dep.includes('/role/blob|blob-service|enterprise-platform|platform.config.get|'))
+      assertBootstrapGrants(dep)
       assert.ok(!dep.includes('|platform.config.read|'))
       assert.match(dep, /name:\s*SPIFFE_STS_BINDINGS\s*\n\s*value:\s*"spiffe:\/\/example\.org\//, 'vdx-service platform must emit SPIFFE_STS_BINDINGS')
     }
@@ -567,6 +585,7 @@ test('D5 (edk-enterprise & vdx-service): never render RollingUpdate maxSurge>0 w
 test('Shared images can be pinned to immutable SHA-256 digests with role-specific entrypoints', () => {
   const digest = 'sha256:' + 'b'.repeat(64)
   const edk = helmTemplate(edkChart, [...edkBaseArgs,
+    '--set-json', 'availability.verifiedHaRoles=["verifier"]',
     '--values', resolve(edkChart, 'examples/verifier-ha-values.yaml'),
     '--set-string', 'global.imageDigests.edk-credentials=' + digest,
     '--set-string', 'global.imageDigests.service-data=' + digest,

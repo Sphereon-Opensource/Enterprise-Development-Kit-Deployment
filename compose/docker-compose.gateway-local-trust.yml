@@ -1,0 +1,20 @@
+# Local evaluation with the generated test CA only. Never apply in production.
+# Applications need the CA truststore, never the gateway TLS signing key.
+x-local-trust: &local-trust
+  environment:
+    JAVA_TOOL_OPTIONS: "-Djavax.net.ssl.trustStore=/app/certs/local-truststore.p12 -Djavax.net.ssl.trustStorePassword=${EDK_TRUSTSTORE_PASSWORD:-changeit} -Djavax.net.ssl.trustStoreType=PKCS12"
+  volumes:
+    - type: bind
+      source: ./gateway/certs/local-truststore.p12
+      target: /app/certs/local-truststore.p12
+      read_only: true
+      bind:
+        create_host_path: false
+services:
+  enterprise-platform: *local-trust
+  enterprise-tenant-as: *local-trust
+  enterprise-tenant-kms: *local-trust
+  enterprise-blob: *local-trust
+  enterprise-did: *local-trust
+  enterprise-issuer: *local-trust
+  enterprise-verifier: *local-trust

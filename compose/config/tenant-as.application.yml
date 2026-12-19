@@ -352,9 +352,6 @@ tenant:
         enabled: true
     custom-domain:
       enabled: true
-  platform:
-    owner:
-      initial-credential: ${env:EDK_OWNER_INITIAL_CREDENTIAL}
   onboarding:
     operator:
       enabled: true

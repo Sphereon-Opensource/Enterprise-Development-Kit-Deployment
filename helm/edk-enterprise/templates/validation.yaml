@@ -1,10 +1,41 @@
+{{- if .Values.database.localPlatformPostgres.enabled -}}
+{{- if or (ne (include "edk-enterprise.topologyMode" .) "distributed") (ne .Values.platform.bootstrap.deploymentMode "dev") .Values.gateway.enabled .Values.ingress.legacy.enabled (not .Values.database.enabled) (not .Values.services.platform.enabled) -}}
+{{- fail "localPlatformPostgres requires a private distributed dev installation with Gateway and Ingress disabled" -}}
+{{- end -}}
+{{- if or (ne .Values.database.platform.host "127.0.0.1") (ne (int .Values.database.platform.port) 5432) (eq .Values.database.tenant.host "127.0.0.1") (eq .Values.database.tenant.host "localhost") -}}
+{{- fail "localPlatformPostgres requires platform.host=127.0.0.1, port 5432 and a separate tenant database server" -}}
+{{- end -}}
+{{- if semverCompare "<1.29-0" .Capabilities.KubeVersion.Version -}}
+{{- fail "localPlatformPostgres requires Kubernetes 1.29 or later with native sidecars" -}}
+{{- end -}}
+{{- end -}}
 {{- include "edk-enterprise.validateImageRegistry" . -}}
 {{- include "edk-enterprise.validateImageReference" . -}}
 {{- include "edk-enterprise.validateServiceIdentityCatalog" . -}}
 {{- include "edk-enterprise.validateTopology" . -}}
+{{- if .Values.integrations.walletRuntime.enabled -}}
+{{- if or (ne (include "edk-enterprise.topologyMode" .) "distributed") (not .Values.integrations.walletOnboarding.enabled) -}}
+{{- fail "External wallet runtime requires distributed topology and the external walletOnboarding integration" -}}
+{{- end -}}
+{{- range $role := list "wallet-unit" "wallet-interaction" "wallet-onboarding" "business-wallet" -}}
+{{- if (index $.Values.services $role).enabled -}}
+{{- fail (printf "External wallet runtime cannot share ownership of services.%s" $role) -}}
+{{- end -}}
+{{- end -}}
+{{- if not .Values.services.blob.enabled -}}
+{{- fail "External wallet delivery requires blob for tenant branding" -}}
+{{- end -}}
+{{- range $role := list "business-wallet-runtime" "service-email" "wallet-unit" "wallet-interaction" "wallet-onboarding" -}}
+{{- $row := include "edk-enterprise.serviceIdentity.role" (dict "root" $ "role" $role) | fromYaml -}}
+{{- if or (ne (index $.Values.serviceIdentity.clientIds $role) $row.clientId) (ne (index $.Values.serviceIdentity.serviceIds $role) $row.serviceId) -}}
+{{- fail (printf "External wallet runtime requires the catalog %s identity" $role) -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
 {{- include "edk-enterprise.validateEmail" . -}}
 {{- include "edk-enterprise.validateGatewayTls" . -}}
 {{- include "edk-enterprise.validateGrpcAuthMode" . -}}
+{{- include "edk-enterprise.validateVerifierPlacement" . -}}
 {{- include "edk-enterprise.validateReplicaGuardrails" . -}}
 {{- include "edk-enterprise.validateRuntimeSecrets" . -}}
 {{- include "edk-enterprise.validateTenantKmsDependency" . -}}

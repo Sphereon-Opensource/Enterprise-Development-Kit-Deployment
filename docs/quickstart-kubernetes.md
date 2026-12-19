@@ -12,19 +12,24 @@ The chart reference, including every value and its default, is in [helm/edk-ente
 - Helm 3 or Helm 4.
 - Nexus credentials for the published `nexus.sphereon.com/edk-docker/enterprise-*` and `nexus.sphereon.com/edk-docker/admin-console` images for the selected `global.imageTag`.
 - Keep `global.imageRegistry=nexus.sphereon.com/edk-docker`. Do not use `sphereon` or `docker.io/sphereon`; those values point Kubernetes at public Docker Hub.
-- Reachable PostgreSQL 15+ databases for the platform control plane and tenant workload data plane. The chart does not deploy Postgres. Use managed databases, operator-managed databases, or environment-owned Postgres releases, then point `database.platform.*` and `database.tenant.*` at them. These must be two separate logical databases; never put platform and tenant state in the same database, even with separate schemas.
+- Separate, reachable PostgreSQL 15+ servers for the platform and tenant
+  workloads. Configure `database.platform.*` and `database.tenant.*` for their
+  distinct addresses and credentials.
+- A CNI enforcing ingress and egress NetworkPolicy and independent platform
+  database ingress controls. Run the [network preflight](native-deployment.md#kubernetes-network-prerequisites)
+  before routing production traffic.
 - A protected license bundle ZIP from the license issuer provided through your EDK distribution channel, ready to import during onboarding.
 - TLS material for the operator and tenant hosts. Use one wildcard certificate
   for `*.<base-domain>`, or individual certificates for every deployed host.
   For Let's Encrypt wildcard certificates, use cert-manager with DNS-01
   validation.
-- An existing symmetric AWS KMS key plus a workload identity that permits only
-  the platform pod to attest, encrypt/decrypt, create, tag, resolve, and revoke
-  the server-derived KMS bindings. Set
-  `secretManagement.bootstrap.kek.identity`,
-  `secretManagement.bootstrap.kek.awsRegion`, and the cloud workload annotation
-  under `serviceAccount.platform.annotations`. Do not grant that identity to
-  the shared satellite ServiceAccount.
+- Persistent storage for the platform software KMS and separate tenant KMS.
+  The default bootstrap uses `SOFTWARE_KMS`. Configure optional external
+  providers separately and keep the cloud identity on the authorized workload.
+
+Start with a copy of [customer-site.yaml](../helm/edk-enterprise/examples/customer-site.yaml).
+Use the [installation steps](../README.md) to prepare the referenced Secrets.
+For capacity changes within a release see [native deployment](native-deployment.md).
 
 ## Recommended one-go install or upgrade
 
@@ -39,7 +44,7 @@ bash ./scripts/upgrade-helm.sh \
   --namespace edk \
   --values ./customer-values.yaml \
   --image-tag "$TARGET_IMAGE_TAG" \
-  --tenant-host abc.example.com
+  --release-set-evidence ./enterprise-image-set.json
 ```
 
 `--release` and `--namespace` are yours to choose. The values shown are the
@@ -206,6 +211,7 @@ of the single `internal-client-secret` key. The chart no longer reads
 `internal-client-secret`; Helm fails if `internalClientSecretKey` is still
 set. The default `serviceIdentity.clientSecretKeys` values are:
 
+- `platform-service-client-secret`
 - `kms-service-client-secret`
 - `tenant-as-service-client-secret`
 - `did-service-client-secret`
@@ -235,16 +241,11 @@ the fixed role names a different password per server. See the
 
 ### Secret-authority public keys
 
-The platform mounts one assertion public key per workload listed under
-`secretAuthority.keys.assertionPublicKeys`, whether or not that workload is
-deployed. RC4 lists `service-blob` and `service-wallet-onboarding`, which an RC3
-platform Secret does not carry, so the platform pod fails to mount its
-secret-authority volume with `references non-existent secret key` until they
-exist. Generate a key pair for each missing workload with
-`scripts/generate-secret-authority-keys.sh` and add the public key to the
-Secret named by `secretAuthority.existingSecrets.platform` under the key the
-chart lists (for example `service-wallet-onboarding-assertion.pub.pem`). Keep
-the private half only if you deploy that workload.
+The platform needs the assertion public key of each enabled workload.
+The chart can also preserve optional public keys already installed in the
+platform Secret. Generate any missing role keys before enabling a workload.
+Place only its assertion public key in `secretAuthority.existingSecrets.platform`.
+The corresponding private key belongs in that workload's Secret.
 
 ### Business wallet
 
@@ -315,6 +316,7 @@ and `keystore.existingSecret`.
 
 ```bash
 kubectl -n edk create secret generic edk-runtime-secrets \
+  --from-literal=platform-service-client-secret='<independent-secret>' \
   --from-literal=kms-service-client-secret='<independent-secret>' \
   --from-literal=tenant-as-service-client-secret='<independent-secret>' \
   --from-literal=did-service-client-secret='<independent-secret>' \
@@ -339,6 +341,7 @@ Reference the Secret name and keys from the values overlay:
 serviceIdentity:
   internalClientExistingSecret: edk-runtime-secrets
   clientSecretKeys:
+    platform: platform-service-client-secret
     tenant-kms: kms-service-client-secret
     tenant-as: tenant-as-service-client-secret
     did: did-service-client-secret
@@ -372,7 +375,7 @@ The `examples/` directory holds ready-to-copy overlays. Start from one and adjus
 | --- | --- |
 | `shared-postgres-values.yaml` | Environment-owned in-cluster Postgres endpoints for separate platform and tenant databases, JWT auth wired to the tenant AS |
 | `external-managed-postgres-values.yaml` | Managed external Postgres with an egress NetworkPolicy |
-| `local-docker-desktop-values.yaml` | Port-forwarded Docker Desktop evaluation without Gateway API or Ingress resources |
+| `local-docker-desktop-values.yaml` | Apply after `customer-site.yaml` for Docker Desktop evaluation. Keep the standard backing roles and policies. Supply the evaluation licence root, port-forward the platform Service on 18080 and complete first-run setup. |
 | `service-jwt-auth-values.yaml` | Require JWT on each service's admin REST |
 | `secret-backed-credentials-values.yaml` | Pull signing and provider credentials from Secrets |
 | `admin-console-values.yaml` | Configure the platform console and isolated issuer/verifier testing-console routes |

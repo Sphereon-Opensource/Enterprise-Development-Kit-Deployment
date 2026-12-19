@@ -37,6 +37,10 @@ topology:
 # but does not deploy. The managed-wallet onboarding service defaults to this
 # external mode; set services.wallet-onboarding.enabled=true to host it in-chart.
 integrations:
+  # A separate wallet deployment can opt in to platform client registration
+  # and tenant schema ownership. This release never pulls its runtime images.
+  walletRuntime:
+    enabled: false
   walletOnboarding:
     enabled: false
     # Existing Service (same namespace) that fronts enterprise-wallet-onboarding.
@@ -81,6 +85,12 @@ monolith:
 database:
   enabled: true
   dialect: postgresql
+  # Local diagnostics only. Requires a separate precreated PostgreSQL PVC,
+  # 10-secret-management-roles.sh ConfigMap, and platform.host=127.0.0.1.
+  localPlatformPostgres:
+    enabled: false
+    existingClaim: ""
+    initConfigMap: ""
   # Two PostgreSQL databases form the deployment's data plane.
   #
   # The control-plane (platform) database holds the tenant registry, routing and
@@ -366,6 +376,9 @@ grpc:
   authMode: service-jwt
   allowInsecureNone: false
   tls:
+    # Distributed application mTLS only. Provision one <service-name>-grpc-tls Secret per backend.
+    # Inbound tls.crt, tls.key and ca.crt. Outbound client.crt, client.key and server-ca.crt.
+    secretPerWorkload: false
     cert: ""
     key: ""
     clientCa: ""
@@ -487,7 +500,8 @@ platform:
   # issuer (`iss`). The satellites trust this value as their platform-issuer when
   # validating east-west platform bearers. It must equal the EXTERNAL_BASE_URL the
   # platform service stamps on the tokens it mints.
-  externalBaseUrl: https://platform.example.com
+  # Leave empty to derive HTTPS from the operator listener and installation domain.
+  externalBaseUrl: ""
   # Additional browser origins that legitimately call the tenant-routed public
   # APIs served by this installation. Tenant-scoped Business Wallet and account-
   # action pages run on tenant subdomains, so list their exact HTTPS origins.
@@ -515,7 +529,8 @@ platform:
     # Hosted authorization-server issuer URL for the `platform` tenant. The
     # operator signs in here and the admin console exchanges operator tokens for
     # tenant tokens against it. Set to the platform's external base URL.
-    issuer: https://platform.example.com
+    # Leave empty to use the single derived operator origin.
+    issuer: ""
     owner:
       # Used only when automatic=true. Interactive setup supplies the real
       # operator identity request-scoped and needs no deployment placeholder.
@@ -1242,6 +1257,14 @@ services:
     image: edk-credentials
     entrypoint: ["/app/verifier"]
     configLocation: /app/config/verifier
+    # Opt-in verifier backend placement:
+    # - integrated (default): legacy single-workload verifier behavior
+    # - compact: single verifier workload with VERIFIER_BACKEND_PLACEMENT=compact
+    # - split: separates protected /oid4vp/backend/auth/requests onto services.verifierApi
+    backendPlacement: integrated
+    # Explicit customer tenant UUIDs delegated to verifier-api in split mode.
+    # Wildcards (*), platform, and default are forbidden.
+    delegatedTenants: []
     replicas: 1
     restPort: 8080
     publicIngress:
@@ -1270,6 +1293,31 @@ services:
       limits:
         cpu: "2"
         memory: 1536Mi
+    env: []
+
+  # Opt-in verifier backend API adapter (enabled only when
+  # services.verifier.backendPlacement=split and spiffe.enabled=true).
+  # Uses the shared edk-credentials image with /app/verifier-api and carries
+  # zero platform DB credentials, zero KMS grants, and zero secret-authority mounts.
+  verifierApi:
+    enabled: false
+    image: edk-credentials
+    entrypoint: ["/app/verifier-api"]
+    configLocation: /app/config/verifier-api
+    replicas: 1
+    restPort: 8080
+    grpcEnabled: false
+    publicIngress:
+      enabled: false
+    internalIngress:
+      enabled: false
+    resources:
+      requests:
+        cpu: 250m
+        memory: 512Mi
+      limits:
+        cpu: "1"
+        memory: 1Gi
     env: []
 
   # Operator admin console plus instance-host testing console (Next.js

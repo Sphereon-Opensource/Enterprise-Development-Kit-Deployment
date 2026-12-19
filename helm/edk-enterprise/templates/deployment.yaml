@@ -9,18 +9,16 @@
 {{- if and (hasKey $availability "verifiedHaRoles") (ne $availability.verifiedHaRoles nil) }}
 {{- $verifiedHaRoles = $availability.verifiedHaRoles }}
 {{- end }}
-{{- $globalHpa := default dict .Values.hpa }}
 {{- range $name, $svc := .Values.services }}
 {{- if $svc.enabled }}
+{{- $roleName := include "edk-enterprise.serviceRoleName" $name }}
+{{- $isVerifierApi := eq $name "verifierApi" }}
+{{- $verifierCompact := eq (include "edk-enterprise.verifierCompactActive" $) "true" }}
+{{- $verifierSplit := eq (include "edk-enterprise.verifierSplitActive" $) "true" }}
 {{- $skipClientSecret := eq (include "edk-enterprise.serviceIdentity.skipStatic" (dict "root" $ "role" $name)) "true" }}
-{{- $svcHpa := default dict $svc.hpa }}
-{{- $explicitSvcHpa := and (hasKey $svcHpa "enabled") (ne $svcHpa.enabled nil) }}
-{{- $hpaEnabled := $globalHpa.enabled | default false }}
-{{- if $explicitSvcHpa }}
-{{- $hpaEnabled = $svcHpa.enabled }}
-{{- end }}
-{{- $hpaActive := and $hpaEnabled (has $name $verifiedHaRoles) }}
-{{- $grpcReceiver := eq (include "edk-enterprise.serviceIdentity.grpcReceiver" (dict "root" $ "role" $name)) "true" }}
+{{- $hpa := include "edk-enterprise.effectiveHpa" (dict "root" $ "name" $name "svc" $svc) | fromYaml }}
+{{- $hpaActive := $hpa.enabled }}
+{{- $grpcReceiver := eq (include "edk-enterprise.serviceIdentity.grpcReceiver" (dict "root" $ "role" $roleName)) "true" }}
 {{- /* admin-console is a Next.js standalone web app, not an EDK Java service:
        it carries no DB/JWT/gRPC/license-gate wiring and is probed on its own
        /admin-console/health route rather than the EDK /health endpoint. */}}
@@ -29,6 +27,7 @@
 {{- $isFederationConsoleTenant := eq $name "federation-console-tenant" }}
 {{- $isFederationConsole := or (eq $name "federation-console") $isFederationConsoleTenant }}
 {{- $isFrontend := or $isAdminConsole $isBusinessWallet $isFederationConsole }}
+{{- $mountGrpcSecret := and (not $isFrontend) (eq $.Values.grpc.authMode "mtls") $.Values.grpc.tls.secretPerWorkload }}
 {{- $configLocation := trimSuffix "/" (default "/app/config" $svc.configLocation) }}
 {{- range $env := $svc.env }}
 {{- if eq (get $env "name") "SPHEREON_CONFIG_LOCATION" }}
@@ -36,7 +35,7 @@
 {{- end }}
 {{- end }}
 {{- $secretAuthoritySecret := "" }}
-{{- if not $isFrontend }}
+{{- if and (not $isFrontend) (not $isVerifierApi) }}
 {{- $secretAuthoritySecret = index $.Values.secretAuthority.existingSecrets $name }}
 {{- end }}
 apiVersion: apps/v1
@@ -45,13 +44,12 @@ metadata:
   name: {{ include "edk-enterprise.serviceName" (dict "root" $ "name" $name) }}
   labels:
     {{- include "edk-enterprise.labels" $ | nindent 4 }}
-    app.kubernetes.io/component: {{ $name }}
+    app.kubernetes.io/component: {{ $roleName }}
 spec:
   {{- if not $hpaActive }}
-  replicas: {{ $svc.replicas }}
+  replicas: {{ if or (not (hasKey $svc "replicas")) (eq $svc.replicas nil) }}1{{ else }}{{ $svc.replicas }}{{ end }}
   {{- end }}
-  {{- $useRollingUpdate := and (not $isFrontend) (has $name $verifiedHaRoles) (ne $name "platform") }}
-  {{- if not $isFrontend }}
+  {{- $useRollingUpdate := has $roleName $verifiedHaRoles }}
   {{- if $useRollingUpdate }}
   {{- /* HA-verified non-migrator services (such as verifier) support
          zero-downtime rolling upgrades without conflicting schema migrations. */}}
@@ -67,7 +65,6 @@ spec:
   strategy:
     type: Recreate
   {{- end }}
-  {{- end }}
   selector:
     matchLabels:
       {{- include "edk-enterprise.selectorLabels" (dict "root" $ "name" $name) | nindent 6 }}
@@ -82,7 +79,7 @@ spec:
         checksum/runtime-config: {{ include (print $.Template.BasePath "/configmap-tenant-as.yaml") $ | sha256sum }}
         {{- else if eq $name "tenant-kms" }}
         checksum/runtime-config: {{ include (print $.Template.BasePath "/configmap-tenant-kms.yaml") $ | sha256sum }}
-        {{- else if or (eq $name "did") (eq $name "blob") (eq $name "issuer") (eq $name "verifier") (eq $name "wallet-unit") (eq $name "wallet-interaction") (eq $name "wallet-onboarding") }}
+        {{- else if or (eq $name "did") (eq $name "blob") (eq $name "issuer") (eq $name "verifier") (eq $name "verifierApi") (eq $name "wallet-unit") (eq $name "wallet-interaction") (eq $name "wallet-onboarding") }}
         checksum/runtime-config: {{ include (print $.Template.BasePath "/configmap-runtime-services.yaml") $ | sha256sum }}
         {{- end }}
         {{- with $.Values.podAnnotations }}
@@ -97,6 +94,9 @@ spec:
         edk.sphereon.com/tenant-kms-identity: "true"
         {{- end }}
     spec:
+      {{- if $useRollingUpdate }}
+      terminationGracePeriodSeconds: {{ $svc.terminationGracePeriodSeconds | default 60 }}
+      {{- end }}
       {{- if and $useRollingUpdate $availability.spreadAcrossNodes }}
       topologySpreadConstraints:
         - maxSkew: 1
@@ -123,8 +123,12 @@ spec:
       {{- end }}
       {{- $waitForPlatformGrpc := and $.Values.grpc.enabled (not $isFrontend) (ne $name "platform") }}
       {{- $waitForPlatformReady := or (eq $name "wallet-unit") (eq $name "wallet-interaction") (eq $name "wallet-onboarding") }}
-      {{- if or (and (eq $name "platform") $.Values.license.trust.existingSecret) $waitForPlatformGrpc }}
+      {{- $localPostgres := and (eq $name "platform") $.Values.database.localPlatformPostgres.enabled }}
+      {{- if or $localPostgres (and (eq $name "platform") $.Values.license.trust.existingSecret) $waitForPlatformGrpc }}
       initContainers:
+        {{- if $localPostgres }}
+        {{- include "edk-enterprise.localPlatformPostgres" $ | nindent 8 }}
+        {{- end }}
         {{- if and (eq $name "platform") $.Values.license.trust.existingSecret }}
       {{- /* Seed the writable license-state volume with the root-CA trust anchor
              from the Secret on every start, so the platform trusts the activated
@@ -172,14 +176,14 @@ spec:
                exec 3>&-
                ); do sleep 1; done
                {{- else }}
-               until (echo > /dev/tcp/{{ $platformGrpcService }}/{{ $.Values.grpc.port }}) 2>/dev/null;
+               until (exec 3<>/dev/tcp/{{ $platformGrpcService }}/{{ $.Values.grpc.port }}) 2>/dev/null;
                do sleep 1;
                done
                {{- end }}
         {{- end }}
       {{- end }}
       containers:
-        - name: {{ $name }}
+        - name: {{ $roleName }}
           image: {{ include "edk-enterprise.image" (dict "root" $ "name" $name) | quote }}
           imagePullPolicy: {{ $.Values.global.imagePullPolicy }}
           securityContext:
@@ -215,6 +219,7 @@ spec:
             {{- end }}
           env:
             {{- if not $isFrontend }}
+            {{- if not $isVerifierApi }}
             # Secret-authority coordinate strings contain key identifiers,
             # validity windows, and in-container paths. They remain in the
             # workload-isolated Secret with the corresponding key material.
@@ -228,6 +233,7 @@ spec:
                 secretKeyRef:
                   name: {{ $secretAuthoritySecret | quote }}
                   key: {{ $.Values.secretAuthority.keys.satellitePermitVerificationKeys | quote }}
+            {{- end }}
             {{- if eq $name "platform" }}
             - name: TENANT_KMS_AUTHORITY_BOOTSTRAP_HOST
               value: {{ include "edk-enterprise.identityServiceName" (dict "root" $ "name" "tenant-kms") | quote }}
@@ -258,18 +264,16 @@ spec:
             # source. Local file/env config remains bootstrap and explicit override.
             - name: CONFIG_PROVIDERS_PLATFORM_CONFIG_REMOTE_ENABLED
               value: {{ $.Values.config.providers.platformConfigRemote.enabled | quote }}
+            {{- if not (has $name (list "issuer" "verifier" "verifierApi")) }}
             - name: CONFIG_PROVIDERS_PLATFORM_CONFIG_REMOTE_BOOTSTRAP_REQUIRED_KEYSPACES
               {{- $remoteKeyspaces := "crypto.kms.roles" -}}
               {{- if eq $name "tenant-as" -}}
               {{- $remoteKeyspaces = "oauth2.servers,crypto.kms.roles" -}}
               {{- else if eq $name "blob" -}}
               {{- $remoteKeyspaces = "oauth2.servers,crypto.kms.roles,theme" -}}
-              {{- else if eq $name "issuer" -}}
-              {{- $remoteKeyspaces = "crypto.kms.roles,oid4vci" -}}
-              {{- else if eq $name "verifier" -}}
-              {{- $remoteKeyspaces = "crypto.kms.roles,oid4vp" -}}
               {{- end }}
               value: {{ $remoteKeyspaces | quote }}
+            {{- end }}
             - name: CONFIG_PROVIDERS_TENANT_CONFIG_DB_ENABLED
               value: {{ $.Values.config.providers.tenantConfigDb.enabled | quote }}
             {{- end }}
@@ -301,8 +305,20 @@ spec:
             - name: SPIFFE_EXPECTED_PLATFORM_SPIFFE_ID
               value: {{ printf "spiffe://%s/ns/%s/role/platform" $spiffe.trustDomain $.Release.Namespace | quote }}
             {{- $pins := list }}
+            {{- if $isVerifierApi }}
+            {{- $platformSpiffeId := printf "spiffe://%s/ns/%s/role/platform" $spiffe.trustDomain $.Release.Namespace }}
+            {{- $verifierSpiffeId := printf "spiffe://%s/ns/%s/role/verifier" $spiffe.trustDomain $.Release.Namespace }}
+            - name: GRPC_CLIENT_EXPECTED_SERVER_SPIFFE_ID
+              value: {{ $platformSpiffeId | quote }}
+            {{- $pins = append $pins (printf "%s=%s" (include "edk-enterprise.serviceName" (dict "root" $ "name" "platform")) $platformSpiffeId) }}
+            {{- $pins = append $pins (printf "%s=%s" (include "edk-enterprise.serviceName" (dict "root" $ "name" "verifier")) $verifierSpiffeId) }}
+            - name: VERIFIER_OWNER_GRPC_HOST
+              value: {{ include "edk-enterprise.serviceName" (dict "root" $ "name" "verifier") | quote }}
+            - name: VERIFIER_OWNER_GRPC_PORT
+              value: {{ $.Values.grpc.port | quote }}
+            {{- else }}
             {{- range $peerName, $peerSvc := $.Values.services }}
-            {{- if $peerSvc.enabled }}
+            {{- if and $peerSvc.enabled (ne $peerName "verifierApi") }}
             {{- $row := include "edk-enterprise.serviceIdentity.role" (dict "root" $ "role" $peerName) | fromYaml }}
             {{- if $row.spiffeRole }}
             {{- $target := printf "spiffe://%s/ns/%s/role/%s" $spiffe.trustDomain $.Release.Namespace $row.spiffeRole }}
@@ -313,12 +329,13 @@ spec:
             {{- end }}
             {{- end }}
             {{- end }}
+            {{- end }}
             {{- if $pins }}
             - name: GRPC_CLIENT_EXPECTED_SERVER_SPIFFE_IDS
               value: {{ join "," $pins | quote }}
             {{- end }}
             - name: SPIFFE_WORKLOAD_ROLE
-              value: {{ include "edk-enterprise.serviceIdentity.spiffeRole" (dict "root" $ "role" $name) | quote }}
+              value: {{ include "edk-enterprise.serviceIdentity.spiffeRole" (dict "root" $ "role" $roleName) | quote }}
             - name: SPIFFE_SVID_CERT_PATH
               value: {{ default "/run/spire/svids/svid.pem" $spiffe.svidCertPath | quote }}
             - name: SPIFFE_SVID_KEY_PATH
@@ -334,20 +351,45 @@ spec:
               value: {{ default 9443 $spiffe.stsPort | quote }}
             - name: SPIFFE_STS_SIGNING_KEY_PATH
               value: {{ default "/run/secrets/spiffe-sts/signing-key.pem" $spiffe.stsSigningKeyPath | quote }}
-            {{- $stsBindings := trim (toString (default "" $spiffe.stsBindings)) }}
-            {{- if eq $stsBindings "" }}
             {{- $td := trim (toString $spiffe.trustDomain) }}
             {{- $ns := $.Release.Namespace }}
-            {{- $bindingList := list }}
+            {{- if $verifierSplit }}
+            {{- $platformAllowedPeers := list }}
             {{- range $peerName, $peerSvc := $.Values.services }}
             {{- if and $peerSvc.enabled (ne $peerName "platform") (not (or (eq $peerName "admin-console") (eq $peerName "admin-console-tenant") (eq $peerName "business-wallet") (eq $peerName "federation-console") (eq $peerName "federation-console-tenant"))) }}
+            {{- $peerSpiffeRole := include "edk-enterprise.serviceIdentity.spiffeRole" (dict "root" $ "role" $peerName) }}
+            {{- $platformAllowedPeers = append $platformAllowedPeers (printf "spiffe://%s/ns/%s/role/%s" $td $ns $peerSpiffeRole) }}
+            {{- end }}
+            {{- end }}
+            - name: SPIFFE_ALLOWED_PEER_URIS
+              value: {{ join "," ($platformAllowedPeers | uniq | sortAlpha) | quote }}
+            {{- end }}
+            {{- $stsBindings := trim (toString (default "" $spiffe.stsBindings)) }}
+            {{- if eq $stsBindings "" }}
+            {{- $bootstrap := $.Files.Get "files/platform-bootstrap-commands.json" | mustFromJson }}
+            {{- $callers := merge (dict) $bootstrap.callers $bootstrap.optionalCallers }}
+            {{- $bindingList := list }}
+            {{- range $peerName, $peerSvc := $.Values.services }}
+            {{- if and $peerSvc.enabled (ne $peerName "platform") (ne $peerName "verifierApi") (not (or (eq $peerName "admin-console") (eq $peerName "admin-console-tenant") (eq $peerName "business-wallet") (eq $peerName "federation-console") (eq $peerName "federation-console-tenant"))) }}
             {{- $peerSpiffeRole := include "edk-enterprise.serviceIdentity.spiffeRole" (dict "root" $ "role" $peerName) }}
             {{- $peerRow := include "edk-enterprise.serviceIdentity.role" (dict "root" $ "role" $peerName) | fromYaml }}
             {{- $peerClientId := default "" $peerRow.clientId }}
             {{- if ne $peerClientId "" }}
-            {{- $bindingList = append $bindingList (printf "spiffe://%s/ns/%s/role/%s|%s|enterprise-platform|platform.config.get|platform,default|false|true" $td $ns $peerSpiffeRole $peerClientId) }}
+            {{- if not (hasKey $callers $peerClientId) }}
+            {{- fail (printf "Missing reviewed platform bootstrap policy for %s" $peerName) }}
+            {{- end }}
+            {{- $commands := concat $bootstrap.join (index $callers $peerClientId) | join "," }}
+            {{- $bindingList = append $bindingList (printf "spiffe://%s/ns/%s/role/%s|%s|enterprise-platform|%s|platform,default|false|true" $td $ns $peerSpiffeRole $peerClientId $commands) }}
             {{- end }}
             {{- end }}
+            {{- end }}
+            {{- if $verifierSplit }}
+            {{- $delegatedTenants := $.Values.services.verifier.delegatedTenants }}
+            {{- $verifierApiUri := printf "spiffe://%s/ns/%s/role/verifier-api" $td $ns }}
+            {{- $verifierApiJoinCommands := concat $bootstrap.join (list "platform.tenant-endpoint.list") | join "," }}
+            {{- $verifierApiJoinTenants := concat (list "platform") $delegatedTenants | join "," }}
+            {{- $bindingList = append $bindingList (printf "%s|verifier-api-service|enterprise-platform|%s|%s|false|true" $verifierApiUri $verifierApiJoinCommands $verifierApiJoinTenants) }}
+            {{- $bindingList = append $bindingList (printf "%s|verifier-api-service|enterprise-verifier|oid4vp.backend.create,oid4vp.backend.status,oid4vp.backend.delete|%s|true|true" $verifierApiUri (join "," $delegatedTenants)) }}
             {{- end }}
             {{- $stsBindings = join ";" ($bindingList | sortAlpha) }}
             {{- end }}
@@ -355,11 +397,54 @@ spec:
               value: {{ $stsBindings | replace (printf "/ns/%s/" (default $.Release.Namespace $spiffe.identityNamespace)) (printf "/ns/%s/" $.Release.Namespace) | quote }}
             {{- end }}
             {{- end }}
+            {{- if eq $name "verifier" }}
+            {{- if $verifierCompact }}
+            - name: VERIFIER_BACKEND_PLACEMENT
+              value: "compact"
+            - name: EDK_TRUST_TENANT_REGISTRY_ISSUERS
+              value: "true"
+            {{- else if $verifierSplit }}
+            {{- $td := trim (toString $spiffe.trustDomain) }}
+            {{- $ns := $.Release.Namespace }}
+            {{- $verifierPeers := list }}
+            {{- if $.Values.services.platform.enabled }}
+            {{- $verifierPeers = append $verifierPeers (printf "spiffe://%s/ns/%s/role/platform" $td $ns) }}
+            {{- end }}
+            {{- if (index $.Values.services "tenant-as").enabled }}
+            {{- $verifierPeers = append $verifierPeers (printf "spiffe://%s/ns/%s/role/tenant-as" $td $ns) }}
+            {{- end }}
+            {{- $verifierPeers = append $verifierPeers (printf "spiffe://%s/ns/%s/role/verifier-api" $td $ns) }}
+            - name: VERIFIER_BACKEND_PLACEMENT
+              value: "engine"
+            - name: EDK_TRUST_TENANT_REGISTRY_ISSUERS
+              value: "true"
+            - name: TRANSPORT_SERVED_COMMANDS
+              value: {{ include "edk-enterprise.verifierServedCommands" $ | quote }}
+            - name: SPIFFE_ALLOWED_PEER_URIS
+              value: {{ join "," ($verifierPeers | uniq | sortAlpha) | quote }}
+            {{- end }}
+            {{- end }}
             {{- $concurrentPodsPossible := or (gt (int (default 1 $svc.replicas)) 1) $hpaActive $useRollingUpdate }}
             {{- if and (eq $name "verifier") $concurrentPodsPossible }}
             - name: VERIFIER_HA_MODE
               value: "true"
             {{- end }}
+            {{- if $mountGrpcSecret }}
+            - name: GRPC_TLS_CERT
+              value: /var/run/secrets/vdx/grpc/tls.crt
+            - name: GRPC_TLS_KEY
+              value: /var/run/secrets/vdx/grpc/tls.key
+            - name: GRPC_TLS_CLIENT_CA
+              value: /var/run/secrets/vdx/grpc/ca.crt
+            - name: GRPC_CLIENT_MTLS_ENABLED
+              value: "true"
+            - name: GRPC_CLIENT_TLS_CA
+              value: /var/run/secrets/vdx/grpc/server-ca.crt
+            - name: GRPC_CLIENT_TLS_CERT
+              value: /var/run/secrets/vdx/grpc/client.crt
+            - name: GRPC_CLIENT_TLS_KEY
+              value: /var/run/secrets/vdx/grpc/client.key
+            {{- else }}
             {{- with $.Values.grpc.tls }}
             {{- if .cert }}
             - name: GRPC_TLS_CERT
@@ -372,6 +457,7 @@ spec:
             {{- if .clientCa }}
             - name: GRPC_TLS_CLIENT_CA
               value: {{ .clientCa | quote }}
+            {{- end }}
             {{- end }}
             {{- end }}
             - name: TENANT_RESOLUTION_PLATFORM_BASE_DOMAIN
@@ -414,7 +500,7 @@ spec:
             {{- end }}
             {{- if eq $name "platform" }}
             - name: EXTERNAL_BASE_URL
-              value: {{ $.Values.platform.externalBaseUrl | quote }}
+              value: {{ include "edk-enterprise.platformOrigin" $ | quote }}
             - name: SECRET_MANAGEMENT_AUTHORITY_TENANT_POLICY_ALLOW_TENANT_MANAGED_PROVIDERS
               value: {{ $.Values.secretManagement.authority.allowTenantManagedProviders | quote }}
             - name: SECRET_MANAGEMENT_AUTHORITY_TENANT_POLICY_ALLOW_PLATFORM_OFFERINGS
@@ -424,7 +510,7 @@ spec:
             # is externalBaseUrl by definition; a divergent value only breaks
             # browser flows with CORS rejections.
             - name: ONBOARDING_UI_BASE_URL
-              value: {{ $.Values.platform.externalBaseUrl | quote }}
+              value: {{ include "edk-enterprise.platformOrigin" $ | quote }}
             {{- include "edk-enterprise.emailEnv" $ | nindent 12 }}
             {{- end }}
             {{- if eq $name "tenant-as" }}
@@ -457,7 +543,7 @@ spec:
             # targets release-local; tenant routing and activation policy remain
             # server-owned and are supplied through the reviewed image config.
             - name: EDK_PLATFORM_ISSUER
-              value: {{ $.Values.platform.externalBaseUrl | quote }}
+              value: {{ include "edk-enterprise.platformOrigin" $ | quote }}
             - name: EDK_PLATFORM_JWKS_URI
               value: {{ printf "http://%s:%v/.well-known/jwks.json" (include "edk-enterprise.serviceName" (dict "root" $ "name" "platform")) (index $.Values.services "platform").restPort | quote }}
             - name: PLATFORM_TOKEN_ENDPOINT
@@ -473,15 +559,15 @@ spec:
             - name: WALLET_AUTHENTICATOR_WEB_RP_ID
               value: {{ printf "%s.%s" $.Values.gateway.operatorHost (include "edk-enterprise.gateway.baseDomain" $) | quote }}
             - name: WALLET_AUTHENTICATOR_WEB_ALLOWED_ORIGINS
-              value: {{ $.Values.platform.externalBaseUrl | quote }}
+              value: {{ include "edk-enterprise.platformOrigin" $ | quote }}
             - name: WALLET_AUTHENTICATOR_WEB_EXPECTED_ORIGIN
-              value: {{ $.Values.platform.externalBaseUrl | quote }}
+              value: {{ include "edk-enterprise.platformOrigin" $ | quote }}
             - name: WALLET_AUTHENTICATOR_MOBILE_RP_ID
               value: {{ printf "%s.%s" $.Values.gateway.operatorHost (include "edk-enterprise.gateway.baseDomain" $) | quote }}
             - name: WALLET_AUTHENTICATOR_MOBILE_ALLOWED_ORIGINS
-              value: {{ $.Values.platform.externalBaseUrl | quote }}
+              value: {{ include "edk-enterprise.platformOrigin" $ | quote }}
             - name: WALLET_AUTHENTICATOR_MOBILE_EXPECTED_ORIGIN
-              value: {{ $.Values.platform.externalBaseUrl | quote }}
+              value: {{ include "edk-enterprise.platformOrigin" $ | quote }}
             - name: WALLET_ONBOARDING_SERVICE_ID
               value: {{ index $.Values.serviceIdentity.serviceIds "wallet-onboarding" | quote }}
             - name: WALLET_ONBOARDING_SERVICE_CLIENT_ID
@@ -498,7 +584,7 @@ spec:
                    the env name EDK_INTERNAL_CLIENT_SECRET so current images boot,
                    but each pod mounts only that role's Secret key. Platform
                    interpolates per-client env names for internal-clients. */}}
-            {{- if and $.Values.serviceIdentity.internalClientExistingSecret (ne $name "platform") }}
+            {{- if and $.Values.serviceIdentity.internalClientExistingSecret (ne $name "platform") (not $isVerifierApi) }}
             {{- if not $skipClientSecret }}
             - name: EDK_INTERNAL_CLIENT_SECRET
               valueFrom:
@@ -516,7 +602,7 @@ spec:
             {{- else if and (eq $name "platform") $.Values.serviceIdentity.internalClientExistingSecret }}
             {{- include "edk-enterprise.serviceIdentity.platformClientSecretEnv" $ | nindent 12 }}
             {{- end }}
-            {{- if $.Values.keystore.existingSecret }}
+            {{- if and $.Values.keystore.existingSecret (not $isVerifierApi) }}
             - name: EDK_KEYSTORE_PASSWORD
               valueFrom:
                 secretKeyRef:
@@ -553,7 +639,7 @@ spec:
                    AS stamp as token issuers. The platform host and tenant-AS host derive
                    from the installation base domain. */}}
             - name: EDK_PLATFORM_PUBLIC_URL
-              value: {{ $.Values.platform.externalBaseUrl | quote }}
+              value: {{ include "edk-enterprise.platformOrigin" $ | quote }}
             - name: EDK_PLATFORM_BASE_DOMAIN
               value: {{ $.Values.global.platformBaseDomain | quote }}
             {{- if $.Values.opentelemetry.enabled }}
@@ -767,7 +853,7 @@ spec:
             {{- end }}
             {{- end }}
             {{- end }}
-            {{- if and (ne $name "platform") (ne $name "tenant-kms") (ne $name "tenant-as") (ne $name "wallet-unit") (ne $name "wallet-interaction") (ne $name "wallet-onboarding") }}
+            {{- if and (ne $name "platform") (ne $name "tenant-kms") (ne $name "tenant-as") (ne $name "wallet-unit") (ne $name "wallet-interaction") (ne $name "wallet-onboarding") (ne $name "verifierApi") }}
             - name: TRANSPORT_ROUTING_MODULES_KMS_SERVICE_TOKEN_AUDIENCE
               value: {{ include "edk-enterprise.serviceAudience" (dict "root" $ "name" "tenant-kms") | quote }}
             - name: TRANSPORT_ROUTING_MODULES_KMS_PREFER_SERVICE_TOKEN_OVER_SESSION_BEARER
@@ -853,6 +939,42 @@ spec:
               value: {{ $.Values.kmsLifecycle.runOnStartup | quote }}
             - name: AUTHORIZATION_SERVER_MIGRATION_RESUME_FAILED
               value: {{ $.Values.platform.authorizationServerMigrationResumeFailed | quote }}
+            {{- else if $isVerifierApi }}
+            # Protected verifier backend adapter. Validates the installation license under
+            # the verifier service role, authenticates east-west strictly via SPIFFE STS,
+            # and accepts the external verifier audience with /health,/ready only.
+            {{- if $.Values.license.installationId }}
+            - name: LICENSE_INSTALLATION_ID
+              value: {{ $.Values.license.installationId | quote }}
+            {{- end }}
+            - name: LICENSE_GATE_SERVICE_ROLE
+              value: {{ index $.Values.license.serviceRoles "verifier" | quote }}
+            - name: LICENSE_COMMAND_ENFORCEMENT_ENABLED
+              value: {{ $.Values.license.commandEnforcement.enabled | quote }}
+            - name: LICENSE_COMMAND_ENFORCEMENT_MISSING_DESCRIPTOR_MODE
+              value: {{ $.Values.license.commandEnforcement.missingDescriptorMode | quote }}
+            - name: SERVER_SERVICE_IDENTITY_CLIENT_ID
+              value: "verifier-api-service"
+            - name: SERVER_SERVICE_IDENTITY_AUDIENCE
+              value: {{ include "edk-enterprise.serviceAudience" (dict "root" $ "name" "platform") | quote }}
+            - name: SERVER_SERVICE_IDENTITY_ALLOWED_AUDIENCES
+              value: {{ include "edk-enterprise.serviceAudience" (dict "root" $ "name" "verifier") | quote }}
+            - name: SERVER_SERVICE_IDENTITY_DELEGATION_ENABLED
+              value: "true"
+            - name: SPHEREON_SERVICE_ID
+              value: "service-oid4vp-api"
+            - name: SERVER_REST_AUTH_ANONYMOUS_PATH_PREFIXES
+              value: "/health,/ready"
+            - name: SERVER_REST_AUTH_PLATFORM_ISSUER
+              value: {{ include "edk-enterprise.platformOrigin" $ | quote }}
+            - name: SERVER_REST_AUTH_PLATFORM_JWKS_URI
+              value: {{ printf "http://%s:%v/.well-known/jwks.json" (include "edk-enterprise.serviceName" (dict "root" $ "name" "platform")) (index $.Values.services "platform").restPort | quote }}
+            - name: SERVER_REST_AUTH_EXPECTED_AUDIENCE
+              value: {{ include "edk-enterprise.serviceAudience" (dict "root" $ "name" "verifier") | quote }}
+            - name: SERVER_REST_AUTH_TRUST_TENANT_REGISTRY_ISSUERS
+              value: "true"
+            - name: EDK_TRUST_TENANT_REGISTRY_ISSUERS
+              value: "true"
             {{- else }}
             # Non-platform services declare their service role and validate the protected
             # license bundle. LICENSE_INSTALLATION_ID is an optional explicit pin; leave
@@ -931,7 +1053,7 @@ spec:
                    (its external base URL); tenant-KMS fetches JWKS from platform-identity
                    during boot, other satellites from the serving platform Service. */}}
             - name: SERVER_REST_AUTH_PLATFORM_ISSUER
-              value: {{ $.Values.platform.externalBaseUrl | quote }}
+              value: {{ include "edk-enterprise.platformOrigin" $ | quote }}
             {{- $jwksHost := include "edk-enterprise.serviceName" (dict "root" $ "name" "platform") }}
             {{- if eq $name "tenant-kms" }}
             {{- $jwksHost = include "edk-enterprise.identityServiceName" (dict "root" $ "name" "platform") }}
@@ -963,11 +1085,11 @@ spec:
             {{- if ne $name "admin-console" }}
             # Public platform AS coordinates for an actor logging into a target tenant.
             - name: ADMIN_CONSOLE_PUBLIC_ORIGIN
-              value: {{ $.Values.platform.externalBaseUrl | quote }}
+              value: {{ include "edk-enterprise.platformOrigin" $ | quote }}
             - name: ADMIN_CONSOLE_PLATFORM_AUTHORIZATION_BASE_URL
-              value: {{ $.Values.platform.externalBaseUrl | quote }}
+              value: {{ include "edk-enterprise.platformOrigin" $ | quote }}
             - name: ADMIN_CONSOLE_PLATFORM_ISSUER
-              value: {{ $.Values.platform.bootstrap.issuer | quote }}
+              value: {{ include "edk-enterprise.platformOrigin" $ | quote }}
             - name: ADMIN_CONSOLE_PLATFORM_BASE_URL
               value: {{ printf "http://%s:%v" (include "edk-enterprise.serviceName" (dict "root" $ "name" "platform")) (index $.Values.services "platform").restPort | quote }}
             - name: ADMIN_CONSOLE_PLATFORM_TOKEN_URL
@@ -991,7 +1113,7 @@ spec:
             {{- end }}
             {{- if eq $name "admin-console" }}
             - name: ADMIN_CONSOLE_PUBLIC_ORIGIN
-              value: {{ $.Values.platform.externalBaseUrl | quote }}
+              value: {{ include "edk-enterprise.platformOrigin" $ | quote }}
             {{- end }}
             - name: ADMIN_CONSOLE_TRUSTED_INGRESS_MODE
               value: {{ $.Values.portalBff.trustedIngress.mode | quote }}
@@ -1100,11 +1222,11 @@ spec:
               value: {{ printf "%s/api/platform/bootstrap/v1/admin-console-context" $platformBase | quote }}
             {{- else }}
             - name: FEDERATION_OPERATOR_ORIGIN
-              value: {{ $.Values.platform.externalBaseUrl | quote }}
+              value: {{ include "edk-enterprise.platformOrigin" $ | quote }}
             - name: FEDERATION_PLATFORM_AS_ISSUER
-              value: {{ $.Values.platform.bootstrap.issuer | quote }}
+              value: {{ include "edk-enterprise.platformOrigin" $ | quote }}
             - name: FEDERATION_PLATFORM_AS_URL
-              value: {{ $.Values.platform.externalBaseUrl | quote }}
+              value: {{ include "edk-enterprise.platformOrigin" $ | quote }}
             - name: FEDERATION_API_AUDIENCE
               value: {{ include "edk-enterprise.serviceAudience" (dict "root" $ "name" "platform") | quote }}
             - name: FEDERATION_PLATFORM_CLIENT_ID
@@ -1122,7 +1244,7 @@ spec:
           {{- $probePath = "/federation-console/health" }}
           {{- end }}
           {{- $readinessPath := $probePath }}
-          {{- if or (eq $name "platform") (eq $name "tenant-kms") (eq $name "verifier") }}
+          {{- if or (eq $name "platform") (eq $name "tenant-kms") (eq $name "verifier") (eq $name "verifierApi") }}
           {{- $readinessPath = "/ready" }}
           {{- end }}
           {{- if and $.Values.grpc.enabled $grpcReceiver }}
@@ -1167,7 +1289,12 @@ spec:
           volumeMounts:
             - name: tmp
               mountPath: /tmp
-            {{- if not $isFrontend }}
+            {{- if $mountGrpcSecret }}
+            - name: grpc-tls
+              mountPath: /var/run/secrets/vdx/grpc
+              readOnly: true
+            {{- end }}
+            {{- if and (not $isFrontend) (not $isVerifierApi) }}
             - name: secret-authority
               mountPath: /app/secret-authority
               readOnly: true
@@ -1219,7 +1346,7 @@ spec:
               subPath: application.yml
               readOnly: true
             {{- end }}
-            {{- if or (eq $name "did") (eq $name "blob") (eq $name "issuer") (eq $name "verifier") (eq $name "wallet-unit") (eq $name "wallet-interaction") (eq $name "wallet-onboarding") }}
+            {{- if or (eq $name "did") (eq $name "blob") (eq $name "issuer") (eq $name "verifier") (eq $name "verifierApi") (eq $name "wallet-unit") (eq $name "wallet-interaction") (eq $name "wallet-onboarding") }}
             # Service-specific routing, persistence and trust policy. This is a
             # subPath mount, so it REPLACES the image's baked
             # application.yml rather than merging with it. Every key
@@ -1319,9 +1446,25 @@ spec:
               mountPath: /run/spire/svids
         {{- end }}
       volumes:
+        {{- if $localPostgres }}
+        {{- include "edk-enterprise.localPlatformPostgresVolumes" $ | nindent 8 }}
+        {{- end }}
         - name: tmp
           emptyDir: {}
-        {{- if not $isFrontend }}
+        {{- if $mountGrpcSecret }}
+        - name: grpc-tls
+          secret:
+            secretName: {{ printf "%s-grpc-tls" (include "edk-enterprise.serviceName" (dict "root" $ "name" $name)) | quote }}
+            defaultMode: 288 # 0440
+            items:
+              - {key: tls.crt, path: tls.crt}
+              - {key: tls.key, path: tls.key}
+              - {key: ca.crt, path: ca.crt}
+              - {key: server-ca.crt, path: server-ca.crt}
+              - {key: client.crt, path: client.crt}
+              - {key: client.key, path: client.key}
+        {{- end }}
+        {{- if and (not $isFrontend) (not $isVerifierApi) }}
         - name: secret-authority
           secret:
             secretName: {{ $secretAuthoritySecret | quote }}
@@ -1354,10 +1497,10 @@ spec:
           configMap:
             name: {{ include "edk-enterprise.fullname" $ }}-tenant-kms-config
         {{- end }}
-        {{- if or (eq $name "did") (eq $name "blob") (eq $name "issuer") (eq $name "verifier") (eq $name "wallet-unit") (eq $name "wallet-interaction") (eq $name "wallet-onboarding") }}
+        {{- if or (eq $name "did") (eq $name "blob") (eq $name "issuer") (eq $name "verifier") (eq $name "verifierApi") (eq $name "wallet-unit") (eq $name "wallet-interaction") (eq $name "wallet-onboarding") }}
         - name: runtime-service-config
           configMap:
-            name: {{ include "edk-enterprise.fullname" $ }}-{{ $name }}-config
+            name: {{ include "edk-enterprise.fullname" $ }}-{{ $roleName }}-config
         {{- end }}
         {{- if and (not $isFrontend) $.Values.license.trust.existingSecret }}
         - name: license-root-ca

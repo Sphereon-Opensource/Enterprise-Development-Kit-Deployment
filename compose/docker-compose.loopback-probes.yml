@@ -1,0 +1,28 @@
+# Explicit single-replica diagnostics only. Keep this overlay out of scaled installs.
+# Never publish the isolated platform database, tenant KMS, gRPC or STS.
+services:
+  tenant-postgres:
+    ports:
+      - "127.0.0.1:${EDK_TENANT_POSTGRES_HOST_PORT:-15433}:5432"
+  otel-collector:
+    ports:
+      - "127.0.0.1:${EDK_OTEL_COLLECTOR_GRPC_HOST_PORT:-4317}:4317"
+      - "127.0.0.1:${EDK_OTEL_COLLECTOR_HTTP_HOST_PORT:-4318}:4318"
+  jaeger:
+    ports:
+      - "127.0.0.1:${EDK_JAEGER_UI_HOST_PORT:-16686}:16686"
+  enterprise-platform:
+    ports:
+      - "127.0.0.1:${EDK_PLATFORM_HOST_PORT:-18080}:18080"
+  enterprise-tenant-as:
+    ports:
+      - "127.0.0.1:${EDK_AS_HOST_PORT:-18083}:18083"
+  enterprise-did:
+    ports:
+      - "127.0.0.1:${EDK_DID_HOST_PORT:-18082}:8080"
+  enterprise-issuer:
+    ports:
+      - "127.0.0.1:${EDK_ISSUER_HOST_PORT:-18084}:8080"
+  enterprise-verifier:
+    ports:
+      - "127.0.0.1:${EDK_VERIFIER_HOST_PORT:-18085}:8080"

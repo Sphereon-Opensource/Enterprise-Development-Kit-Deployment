@@ -1,46 +1,8 @@
 {{- if eq (include "edk-enterprise.topologyMode" .) "distributed" }}
-{{- $availability := default dict .Values.availability }}
-{{- $verifiedHaRoles := list }}
-{{- if and (hasKey $availability "verifiedHaRoles") (ne $availability.verifiedHaRoles nil) }}
-{{- $verifiedHaRoles = $availability.verifiedHaRoles }}
-{{- end }}
-{{- $globalHpa := default dict .Values.hpa }}
 {{- range $name, $svc := .Values.services }}
 {{- if $svc.enabled }}
-{{- $svcHpa := default dict $svc.hpa }}
-{{- $explicitSvcHpa := and (hasKey $svcHpa "enabled") (ne $svcHpa.enabled nil) }}
-{{- $hpaEnabled := $globalHpa.enabled | default false }}
-{{- if $explicitSvcHpa }}
-{{- $hpaEnabled = $svcHpa.enabled }}
-{{- end }}
-{{- if $hpaEnabled }}
-{{- if not (has $name $verifiedHaRoles) }}
-{{- if $explicitSvcHpa }}
-{{- fail (printf "services.%s.hpa.enabled=true is blocked: role %q is not in availability.verifiedHaRoles" $name $name) }}
-{{- end }}
-{{- else }}
-{{- $minReplicas := int ($globalHpa.minReplicas | default 2) }}
-{{- if and (hasKey $svcHpa "minReplicas") (ne $svcHpa.minReplicas nil) }}
-{{- $minReplicas = int $svcHpa.minReplicas }}
-{{- end }}
-{{- $maxReplicas := int ($globalHpa.maxReplicas | default 4) }}
-{{- if and (hasKey $svcHpa "maxReplicas") (ne $svcHpa.maxReplicas nil) }}
-{{- $maxReplicas = int $svcHpa.maxReplicas }}
-{{- end }}
-{{- if lt $minReplicas 1 }}
-{{- fail (printf "services.%s.hpa.minReplicas must be >= 1; got %d" $name $minReplicas) }}
-{{- end }}
-{{- if lt $maxReplicas $minReplicas }}
-{{- fail (printf "services.%s.hpa.maxReplicas (%d) must be >= minReplicas (%d)" $name $maxReplicas $minReplicas) }}
-{{- end }}
-{{- $cpuTarget := $globalHpa.targetCPUUtilizationPercentage | default 75 }}
-{{- if and (hasKey $svcHpa "targetCPUUtilizationPercentage") (ne $svcHpa.targetCPUUtilizationPercentage nil) }}
-{{- $cpuTarget = $svcHpa.targetCPUUtilizationPercentage }}
-{{- end }}
-{{- $memTarget := $globalHpa.targetMemoryUtilizationPercentage }}
-{{- if and (hasKey $svcHpa "targetMemoryUtilizationPercentage") (ne $svcHpa.targetMemoryUtilizationPercentage nil) }}
-{{- $memTarget = $svcHpa.targetMemoryUtilizationPercentage }}
-{{- end }}
+{{- $hpa := include "edk-enterprise.effectiveHpa" (dict "root" $ "name" $name "svc" $svc) | fromYaml }}
+{{- if $hpa.enabled }}
 apiVersion: autoscaling/v2
 kind: HorizontalPodAutoscaler
 metadata:
@@ -53,27 +15,26 @@ spec:
     apiVersion: apps/v1
     kind: Deployment
     name: {{ include "edk-enterprise.serviceName" (dict "root" $ "name" $name) }}
-  minReplicas: {{ $minReplicas }}
-  maxReplicas: {{ $maxReplicas }}
+  minReplicas: {{ $hpa.minReplicas }}
+  maxReplicas: {{ $hpa.maxReplicas }}
   metrics:
-    {{- if $cpuTarget }}
+    {{- if $hpa.targetCPUUtilizationPercentage }}
     - type: Resource
       resource:
         name: cpu
         target:
           type: Utilization
-          averageUtilization: {{ int $cpuTarget }}
+          averageUtilization: {{ int $hpa.targetCPUUtilizationPercentage }}
     {{- end }}
-    {{- if $memTarget }}
+    {{- if $hpa.targetMemoryUtilizationPercentage }}
     - type: Resource
       resource:
         name: memory
         target:
           type: Utilization
-          averageUtilization: {{ int $memTarget }}
+          averageUtilization: {{ int $hpa.targetMemoryUtilizationPercentage }}
     {{- end }}
 ---
-{{- end }}
 {{- end }}
 {{- end }}
 {{- end }}

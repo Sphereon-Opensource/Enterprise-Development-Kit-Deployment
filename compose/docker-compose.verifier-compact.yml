@@ -1,0 +1,11 @@
+# Requires the operator's SPIFFE profile, including verifier SVID and private STS policy.
+# Select exactly one placement. The base install remains integrated.
+services:
+  enterprise-verifier:
+    environment:
+      GRPC_AUTH_MODE: spiffe
+      SPIFFE_WORKLOAD_ROLE: verifier
+      SPIFFE_STS_ISSUER: spiffe://${SPIFFE_TRUST_DOMAIN:?Set the operator trust domain}/ns/${SPIFFE_NAMESPACE:?Set the workload namespace}/role/platform
+      EDK_INTERNAL_CLIENT_SECRET: ""
+      VERIFIER_BACKEND_PLACEMENT: compact
+      TRANSPORT_SERVED_COMMANDS: "invitation-handler.*,oid4vp.iae.*,oid4vp.universal.*"

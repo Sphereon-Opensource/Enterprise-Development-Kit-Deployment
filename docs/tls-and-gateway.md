@@ -84,7 +84,15 @@ On Windows use `scripts\gen-local-wildcard-cert.ps1 -Localtest`. The script writ
 
 - `wildcard.crt` and `wildcard.key`. The server certificate for the explicitly selected base domain and the operator host, mounted into Traefik.
 - `local-ca.crt`. The local CA. Trust it in your operating system, browser, and wallet to avoid certificate warnings.
-- `local-truststore.p12`. A PKCS#12 truststore holding the CA (password `changeit`), mounted into the containers so they trust the gateway when fetching per-tenant JWKS over TLS.
+- `local-truststore.p12`. A PKCS#12 truststore holding the CA (password `changeit`), mounted read-only by the local trust overlay for per-tenant JWKS over TLS. Only Traefik mounts the gateway certificate directory.
+
+For local evaluation only, append the local trust overlay last. From the Compose directory run
+
+~~~bash
+docker compose -f docker-compose.yml -f docker-compose.gateway.yml -f docker-compose.gateway-local-trust.yml up -d
+~~~
+
+Omit this overlay for a publicly trusted certificate or an upstream TLS gateway.
 
 The script uses `mkcert` when available (run `mkcert -install` once so your browser trusts the CA) and otherwise falls back to a self-signed openssl CA you trust manually. A base domain is mandatory: pass `--base-domain`/`-BaseDomain`, set `EDK_PLATFORM_BASE_DOMAIN`, or explicitly select `--localtest`/`-Localtest`. Override the truststore password with `EDK_TRUSTSTORE_PASSWORD`. Re-run any time; it overwrites the cert material.
 

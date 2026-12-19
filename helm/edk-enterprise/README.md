@@ -36,16 +36,49 @@ check the controller's reconciliation status before running acceptance.
 Pin both issuer and verifier with the same approved `sha256:` digest in
 `global.imageDigests.edk-credentials`. The corresponding pin for DID and blob
 is `global.imageDigests.service-data`. Apply `examples/verifier-ha-values.yaml`
-only for acceptance with the deployment's own values. Check that the verifier
+only with the deployment's own values and an explicit, independently
+reviewed role approval. See [native deployment](../../docs/native-deployment.md)
+for the minimal site file, static capacity and HPA cutover. Check that the verifier
 pods use the expected image ID, start on different nodes and become ready.
 Validate cross-replica delivery and recovery before enabling production scaling.
+
+### Verifier backend placement (`integrated` / `compact` / `split`)
+
+`services.verifier.backendPlacement` defaults to `integrated` (preserving the
+established single-workload behavior with `services.verifierApi.enabled=false`).
+Two opt-in SPIFFE placements are available on `topology.mode=distributed`:
+
+- **`compact`** (`examples/verifier-compact.yaml`): keeps a single `verifier`
+  workload with `VERIFIER_BACKEND_PLACEMENT=compact` and
+  `EDK_TRUST_TENANT_REGISTRY_ISSUERS=true`; no `verifier-api` workload is rendered.
+- **`split`** (`examples/verifier-split.yaml`): sets
+  `VERIFIER_BACKEND_PLACEMENT=engine` on `verifier` and enables the REST-only
+  `services.verifierApi` adapter (`/app/verifier-api` in the shared
+  `edk-credentials` image, honoring `global.imageDigests.edk-credentials`).
+  Requires `spiffe.enabled=true`, `grpc.authMode=spiffe`,
+  `services.verifierApi.grpcEnabled=false`, and an explicit list of customer
+  tenant UUIDs in `services.verifier.delegatedTenants` (wildcards, `platform`,
+  and `default` are rejected). `verifier-api` receives only tenant runtime DB
+  credentials (zero platform DB, zero KMS grants, zero secret-authority mounts),
+  isolated NetworkPolicies, and dedicated Gateway HTTPRoute rules for
+  `POST`/`GET`/`DELETE /oid4vp/backend/auth/requests`. Scaling `verifierApi`
+  above 1 replica requires listing `verifier-api` in `availability.verifiedHaRoles`.
+
+```bash
+helm template edk ./helm/edk-enterprise --namespace edk \
+  -f ./helm/edk-enterprise/examples/customer-site.yaml \
+  -f ./helm/edk-enterprise/examples/verifier-split.yaml \
+  --set-string global.imageTag=1.0.0
+```
 
 These workload names are deployment components, not public service hosts. The
 customer-facing contract is the Gateway route table: `platform.<baseDomain>`
 for the operator/platform plane and `<tenant>.<baseDomain>` for tenant protocol
 and authenticated API routes.
 
-The chart does not deploy Postgres. Provide two existing PostgreSQL databases:
+For a production install, provide two existing PostgreSQL servers.
+The [private loopback option](../../docs/native-deployment.md#optional-isolated-kubernetes-evaluation)
+is limited to isolated development clusters. Production requires
 one platform/control-plane database and one tenant workload database, each with
 its own credentials Secret. Never point the platform and tenant database values
 at the same database in an enterprise deployment. Separate schemas inside one
@@ -167,6 +200,7 @@ portal-BFF secret, and the keystore password:
 
 ```powershell
 kubectl --namespace edk create secret generic edk-runtime-secrets `
+  --from-literal=platform-service-client-secret='<independent-secret>' `
   --from-literal=kms-service-client-secret='<independent-secret>' `
   --from-literal=tenant-as-service-client-secret='<independent-secret>' `
   --from-literal=did-service-client-secret='<independent-secret>' `
@@ -204,6 +238,7 @@ Then configure all Secret references:
 serviceIdentity:
   internalClientExistingSecret: edk-runtime-secrets
   clientSecretKeys:
+    platform: platform-service-client-secret
     tenant-kms: kms-service-client-secret
     tenant-as: tenant-as-service-client-secret
     did: did-service-client-secret

@@ -57,6 +57,23 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
+        "walletRuntime": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["enabled"],
+          "properties": {
+            "enabled": { "type": "boolean" },
+            "tenantAsCommandCeilings": {
+              "type": "object",
+              "required": ["wallet-unit", "wallet-interaction"],
+              "propertyNames": { "enum": ["wallet-unit", "wallet-interaction"] },
+              "additionalProperties": {
+                "type": "array", "minItems": 1, "uniqueItems": true,
+                "items": { "type": "string", "pattern": "^wallet[.]passkey[.][a-z0-9-]+$" }
+              }
+            }
+          }
+        },
         "walletOnboarding": {
           "type": "object",
           "additionalProperties": false,
@@ -92,6 +109,15 @@
         "enabled": { "type": "boolean" },
         "dialect": { "type": "string", "enum": ["postgresql"] },
         "platform": { "$ref": "#/definitions/databaseEndpoint" },
+        "localPlatformPostgres": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "enabled": { "type": "boolean" },
+            "existingClaim": { "type": "string" },
+            "initConfigMap": { "type": "string" }
+          }
+        },
         "secretManagement": {
           "type": "object",
           "additionalProperties": false,
@@ -595,6 +621,7 @@
           "type": "object",
           "additionalProperties": true,
           "properties": {
+            "secretPerWorkload": { "type": "boolean" },
             "cert": { "type": "string" },
             "key": { "type": "string" },
             "clientCa": { "type": "string" }
@@ -626,6 +653,7 @@
         "stsBindings": { "type": "string" }
       }
     },
+    "hpa": { "$ref": "#/definitions/hpa" },
     "availability": {
       "type": "object",
       "additionalProperties": false,
@@ -672,7 +700,7 @@
       "type": "object",
       "additionalProperties": true,
       "properties": {
-        "externalBaseUrl": { "type": "string", "minLength": 1 },
+        "externalBaseUrl": { "type": "string" },
         "corsOrigins": {
           "type": "array",
           "items": { "type": "string", "minLength": 1 },
@@ -707,7 +735,7 @@
           "additionalProperties": true,
           "properties": {
             "automatic": { "type": "boolean" },
-            "issuer": { "type": "string", "minLength": 1 },
+            "issuer": { "type": "string" },
             "owner": {
               "type": "object",
               "additionalProperties": true,
@@ -747,6 +775,8 @@
             "wallet-onboarding": { "type": "string", "minLength": 1 },
             "trust-domain-identifier": { "type": "string", "minLength": 1 },
             "as-signing-management": { "type": "string", "minLength": 1 },
+            "business-wallet-runtime": { "type": "string", "minLength": 1 },
+            "service-email": { "type": "string", "minLength": 1 },
             "workflow": { "type": "string", "minLength": 1 },
             "portal": { "type": "string", "minLength": 1 },
             "inbox": { "type": "string", "minLength": 1 }
@@ -1115,13 +1145,32 @@
       "additionalProperties": false,
           "required": ["platform", "tenant-kms", "did", "blob", "tenant-as", "wallet-unit", "wallet-interaction", "wallet-onboarding", "issuer", "verifier"],
           "patternProperties": {
-        "^(platform|tenant-kms|did|blob|tenant-as|wallet-unit|wallet-interaction|wallet-onboarding|issuer|verifier|admin-console|admin-console-tenant|federation-console|federation-console-tenant|business-wallet)$": {
+        "^(platform|tenant-kms|did|blob|tenant-as|wallet-unit|wallet-interaction|wallet-onboarding|issuer|verifier|verifierApi|admin-console|admin-console-tenant|federation-console|federation-console-tenant|business-wallet)$": {
           "type": "object",
           "additionalProperties": true,
           "properties": {
             "enabled": { "type": "boolean" },
             "image": { "type": "string", "minLength": 1 },
             "imageTag": { "type": "string", "minLength": 1 },
+            "entrypoint": {
+              "oneOf": [
+                { "type": "string", "minLength": 1 },
+                { "type": "array", "minItems": 1, "items": { "type": "string", "minLength": 1 } }
+              ]
+            },
+            "configLocation": { "type": "string", "minLength": 1 },
+            "backendPlacement": { "type": "string", "enum": ["integrated", "compact", "split"] },
+            "delegatedTenants": {
+              "type": "array",
+              "uniqueItems": true,
+              "items": {
+                "type": "string",
+                "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
+              }
+            },
+            "grpcEnabled": { "type": "boolean" },
+            "hpa": { "$ref": "#/definitions/hpa" },
+            "terminationGracePeriodSeconds": { "type": "integer", "minimum": 1 },
             "replicas": { "type": "integer", "minimum": 0 },
             "restPort": { "type": "integer", "minimum": 1, "maximum": 65535 },
             "publicIngress": { "$ref": "#/definitions/ingressBlock" },
@@ -1138,6 +1187,17 @@
     }
   },
   "definitions": {
+    "hpa": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": { "type": "boolean" },
+        "minReplicas": { "type": "integer", "minimum": 1 },
+        "maxReplicas": { "type": "integer", "minimum": 1 },
+        "targetCPUUtilizationPercentage": { "type": ["integer", "null"], "minimum": 1 },
+        "targetMemoryUtilizationPercentage": { "type": ["integer", "null"], "minimum": 1 }
+      }
+    },
     "journeyIntegration": {
       "type": "object",
       "additionalProperties": false,

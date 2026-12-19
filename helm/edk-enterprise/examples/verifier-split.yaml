@@ -1,0 +1,22 @@
+# Opt-in split verifier backend placement overlay.
+# Separates protected /oid4vp/backend/auth/requests onto the dedicated
+# verifier-api workload (/app/verifier-api in the shared edk-credentials image)
+# while keeping protocol routes and engine state on verifier.
+#
+# Requires topology.mode=distributed, SPIFFE workload identity, and an explicit
+# list of authorized customer tenant UUIDs in services.verifier.delegatedTenants
+# (wildcards, platform, and default are rejected). Replace the placeholder UUID
+# and trust domain with your installation's values.
+grpc:
+  authMode: spiffe
+spiffe:
+  enabled: true
+  trustDomain: example.org
+services:
+  verifier:
+    backendPlacement: split
+    delegatedTenants:
+      - "00000000-0000-4000-8000-000000000001"
+  verifierApi:
+    enabled: true
+    grpcEnabled: false

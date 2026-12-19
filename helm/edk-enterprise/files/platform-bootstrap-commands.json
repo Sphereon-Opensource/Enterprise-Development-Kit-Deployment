@@ -1,0 +1,43 @@
+{
+  "join": [
+    "platform.config.get",
+    "platform.tenant.resolve",
+    "application.license.get-effective",
+    "application.license.get-envelope",
+    "platform.service-registration.register",
+    "platform.installation-features.get",
+    "platform.tenant.watch-invalidations"
+  ],
+  "callers": {
+    "kms-service": [
+      "platform.tenant-endpoint.list"
+    ],
+    "tenant-as-service": [
+      "platform.tenant.list-workloads",
+      "platform.tenant-endpoint.list"
+    ],
+    "issuer-service": [
+      "platform.tenant.list-workloads",
+      "platform.tenant-endpoint.list"
+    ],
+    "did-service": [
+      "platform.tenant-endpoint.list"
+    ],
+    "blob-service": [
+      "platform.tenant.list-workloads",
+      "platform.tenant-endpoint.list"
+    ],
+    "verifier-service": [
+      "platform.tenant.list-workloads",
+      "platform.tenant-endpoint.list"
+    ]
+  },
+  "optionalCallers": {
+    "wallet-unit-service": [],
+    "wallet-interaction-service": [],
+    "wallet-onboarding-service": [],
+    "business-wallet-service": [],
+    "email-service": [],
+    "inbox-service": []
+  }
+}

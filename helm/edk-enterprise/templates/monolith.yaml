@@ -65,7 +65,7 @@ data:
       tenant:
         id: "platform"
         hosted-as:
-          issuer: {{ $bootstrap.issuer | quote }}
+          issuer: {{ include "edk-enterprise.platformOrigin" $ | quote }}
         owner:
           {{- if $bootstrap.automatic }}
           email: {{ required "platform.bootstrap.owner.email is required when platform.bootstrap.automatic=true" $bootstrap.owner.email | quote }}
@@ -94,6 +94,9 @@ data:
           deferred: *oid4vciTenantDatabaseKv
           notifications: *oid4vciTenantDatabaseKv
           credential-request-identities: *oid4vciTenantDatabaseKv
+          # Correlated offer creation must claim idempotency before returning the offer.
+          rest:
+            sessions: *oid4vciTenantDatabaseKv
     # The monolith overlay replaces the packaged container configuration. Keep
     # its deployment-source declaration aligned with the manifest mounted below
     # so an existing shared PostgreSQL bootstrap remains restart-compatible.
@@ -261,9 +264,9 @@ spec:
             - name: EDK_PLATFORM_BASE_DOMAIN
               value: {{ $base | quote }}
             - name: EDK_PLATFORM_PUBLIC_URL
-              value: {{ .Values.platform.externalBaseUrl | quote }}
+              value: {{ include "edk-enterprise.platformOrigin" $ | quote }}
             - name: EXTERNAL_BASE_URL
-              value: {{ .Values.platform.externalBaseUrl | quote }}
+              value: {{ include "edk-enterprise.platformOrigin" $ | quote }}
             {{- include "edk-enterprise.emailEnv" . | nindent 12 }}
             {{- $oidfedDb := .Values.oidfed.database }}
             - name: OIDF_DATASOURCE_URL
@@ -283,7 +286,7 @@ spec:
             - name: OIDF_FEDERATION_STATEMENT_LIFETIME_SECONDS
               value: {{ .Values.oidfed.statementLifetimeSeconds | quote }}
             - name: OAUTH2_AS_ISSUER
-              value: {{ .Values.platform.externalBaseUrl | quote }}
+              value: {{ include "edk-enterprise.platformOrigin" $ | quote }}
             # Keep the platform's configured operator-store mode identical in
             # both topologies. In particular, `local` delegates first-install
             # owner provisioning to the normal setup lifecycle rather than the
@@ -300,9 +303,9 @@ spec:
               value: {{ $bootstrap.ownerInitialCredential | quote }}
             {{- end }}
             - name: APPLICATION_TENANT_HOSTED_AS_ISSUER
-              value: {{ .Values.platform.externalBaseUrl | quote }}
+              value: {{ include "edk-enterprise.platformOrigin" $ | quote }}
             - name: OID4VCI_ISSUER_IDENTIFIER
-              value: {{ .Values.platform.externalBaseUrl | quote }}
+              value: {{ include "edk-enterprise.platformOrigin" $ | quote }}
             - name: TENANT_RESOLUTION_SELF_TENANT_ID
               value: platform
             - name: TENANT_RESOLUTION_SELF_HOSTS
@@ -531,7 +534,7 @@ spec:
               value: {{ (index $.Values.services $console).restPort | quote }}
             {{- if $isPlatform }}
             - name: ADMIN_CONSOLE_PUBLIC_ORIGIN
-              value: {{ $.Values.platform.externalBaseUrl | quote }}
+              value: {{ include "edk-enterprise.platformOrigin" $ | quote }}
             - name: ADMIN_CONSOLE_WORKLOAD_CLIENT_ID
               value: {{ $.Values.portalBff.clientId | quote }}
             - name: ADMIN_CONSOLE_WORKLOAD_CLIENT_SECRET
@@ -542,13 +545,13 @@ spec:
               value: {{ include "edk-enterprise.serviceAudience" (dict "root" $ "name" "platform") | quote }}
             {{- else }}
             - name: ADMIN_CONSOLE_PUBLIC_ORIGIN
-              value: {{ $.Values.platform.externalBaseUrl | quote }}
+              value: {{ include "edk-enterprise.platformOrigin" $ | quote }}
             - name: ADMIN_CONSOLE_PLATFORM_AUTHORIZATION_BASE_URL
-              value: {{ $.Values.platform.externalBaseUrl | quote }}
+              value: {{ include "edk-enterprise.platformOrigin" $ | quote }}
             - name: ADMIN_CONSOLE_PLATFORM_BASE_URL
               value: {{ printf "http://%s:%v" $name $.Values.monolith.restPort | quote }}
             - name: ADMIN_CONSOLE_PLATFORM_ISSUER
-              value: {{ $.Values.platform.bootstrap.issuer | quote }}
+              value: {{ include "edk-enterprise.platformOrigin" $ | quote }}
             - name: ADMIN_CONSOLE_PLATFORM_TOKEN_URL
               value: {{ printf "http://%s:%v/token" $name $.Values.monolith.restPort | quote }}
             - name: ADMIN_CONSOLE_DEVELOPER_CONSOLE_BASE_URL

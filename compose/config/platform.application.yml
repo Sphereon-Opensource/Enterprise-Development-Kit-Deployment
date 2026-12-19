@@ -42,13 +42,13 @@ server:
     token-endpoint: http://enterprise-platform:18080/token
     token-endpoint-allow-http: true
     token-endpoint-source: configured
-    active-as-client-role: kms
-    client-id: kms-service
-    client-secret: ${env:EDK_INTERNAL_CLIENT_SECRET_TENANT_KMS}
+    active-as-client-role: platform
+    client-id: platform-service
+    client-secret: ${env:EDK_INTERNAL_CLIENT_SECRET_PLATFORM}
     tenant-bound-client-id: true
     audience: enterprise-platform
     # enterprise-blob: the branding context of a rendered mail.
-    allowed-audiences: enterprise-tenant-kms,enterprise-tenant-did,enterprise-blob
+    allowed-audiences: &platformCallAudiences enterprise-tenant-as,enterprise-tenant-kms,enterprise-tenant-did,enterprise-verifier,enterprise-blob
 # Browser CORS allow-list for the setup/admin UI and optional documentation sites.
 # ONBOARDING_UI_BASE_URL is the platform operator UI origin. EDK_DOCS_SITE_ORIGINS is a
 # comma-separated list of interactive docs origins (Sphereon hosted docs, local lab,
@@ -474,6 +474,12 @@ tenant:
     # externally provisioned keys leaves it unset and registration fails closed instead.
     signing-key:
       auto-generate: true
+    internal-clients:
+      additional:
+        # Provision this workload identity in each tenant before routed provisioning calls.
+        platform:
+          client-id: platform-service
+          allowed-audiences: *platformCallAudiences
   onboarding:
     operator:
       enabled: true
@@ -710,6 +716,17 @@ oauth2:
           token-exchange:
             mode: secret-bootstrap
             audiences: enterprise-platform
+        # Platform signs its own outgoing calls, independently of the KMS actor.
+        platform:
+          client-id: platform-service
+          client-secret: ${env:EDK_INTERNAL_CLIENT_SECRET_PLATFORM}
+          grant-types: "client_credentials,urn:ietf:params:oauth:grant-type:token-exchange"
+          default-access-token-audience: enterprise-platform
+          allowed-access-token-audiences: *platformCallAudiences
+          token-exchange:
+            mode: secret-bootstrap
+            audiences: enterprise-platform
+            self: true
         kms:
           client-id: kms-service
           client-secret: ${env:EDK_INTERNAL_CLIENT_SECRET_TENANT_KMS}

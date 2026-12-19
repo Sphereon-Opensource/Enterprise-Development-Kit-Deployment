@@ -352,6 +352,8 @@ fi
 
 # Never rotate an existing per-client STS or keystore credential implicitly.
 CLIENT_SECRET_KEYS=(
+  platform-service-client-secret
+  as-signing-service-client-secret
   kms-service-client-secret
   tenant-as-service-client-secret
   did-service-client-secret

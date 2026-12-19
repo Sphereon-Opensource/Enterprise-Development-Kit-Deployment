@@ -259,12 +259,12 @@ try {
     Assert-True (-not (Test-Path -LiteralPath (Join-Path $real 'out'))) 'Root junction target was written'
     Remove-Item -LiteralPath $alias -Force
   }
-  Test 'Default customer mode remains confined and replaces its own previous output' {
+  Test 'Default customer mode stays confined and retry preserves the active window' {
     $target = Join-Path $root 'kit/compose/.secret-authority/default'
     $null = & $script:AuthorityInit -OutputDirectory $target
     $sentinel = Join-Path $target 'sentinel.txt'; [IO.File]::WriteAllText($sentinel, 'old own window')
-    $null = & $script:AuthorityInit -OutputDirectory $target
-    Assert-True (-not (Test-Path -LiteralPath $sentinel)) 'Ordinary rotation no longer replaces its own output'
+    Assert-Throws { & $script:AuthorityInit -OutputDirectory $target } 'fresh|exist'
+    Assert-True ([IO.File]::ReadAllText($sentinel) -eq 'old own window') 'Retry changed the active key window'
     Assert-Throws { & $script:AuthorityInit -OutputDirectory (Join-Path $owned 'default-escape') } 'contain'
   }
   Test 'Default tenant request retains complete customer provisioning' {

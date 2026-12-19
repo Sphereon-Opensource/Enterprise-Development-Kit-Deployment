@@ -210,10 +210,8 @@ transport:
           mac: *tenantKmsGrpcRoute
           encryption: *tenantKmsGrpcRoute
           ecdh: *tenantKmsGrpcRoute
-      oauth2:
-        target: SERVER
-        transport: HTTP
-        endpoint: http://enterprise-tenant-as:18083
+      # JWT verification and issuer metadata discovery run here. The AS bridge sends
+      # pre-authorized code registration and token introspection to tenant-AS.
       "[oauth2-as-admin]":
         target: SERVER
         transport: HTTP
@@ -283,7 +281,6 @@ config:
   providers:
     platform-config-remote:
       enabled: true
-      bootstrap-required-keyspaces: oauth2.servers,crypto.kms.roles,oid4vci
     tenant-config-db:
       enabled: false
 license:

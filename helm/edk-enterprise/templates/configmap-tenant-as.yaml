@@ -15,6 +15,24 @@ environment configuration.
 Rendered only for the tenant authorization server.
 */ -}}
 {{- if and (eq (include "edk-enterprise.topologyMode" .) "distributed") (index .Values.services "tenant-as").enabled }}
+{{- $journey := list }}
+{{- $ceilings := list }}
+{{- range $role := list "portal" "workflow" }}
+{{- if (index $.Values.integrations $role).enabled }}
+{{- $journey = append $journey $role }}
+{{- $commands := list "identity.directory.resolve-external-login" }}
+{{- if eq $role "workflow" }}
+{{- $commands = concat $commands (list "invitation.service.create-one" "invitation.service.create-one-durable" "invitation.service.resend" "invitation.service.create-batch" "invitation.service.cancel" "invitation.service.get-status") }}
+{{- end }}
+{{- $ceilings = append $ceilings (dict "callerId" (index $.Values.serviceIdentity.clientIds $role) "tenantScoped" true "allowedCommands" $commands) }}
+{{- end }}
+{{- end }}
+{{- if .Values.integrations.walletRuntime.enabled }}
+{{- $wallet := required "External wallets require tenantAsCommandCeilings" .Values.integrations.walletRuntime.tenantAsCommandCeilings }}
+{{- range $role := list "wallet-unit" "wallet-interaction" }}
+{{- $ceilings = append $ceilings (dict "callerId" (index $.Values.serviceIdentity.clientIds $role) "tenantScoped" true "allowedCommands" (required "Missing wallet command ceiling" (index $wallet $role))) }}
+{{- end }}
+{{- end }}
 apiVersion: v1
 kind: ConfigMap
 metadata:
@@ -67,12 +85,30 @@ data:
         tenant-bound-client-id: true
         audience: {{ include "edk-enterprise.serviceAudience" (dict "root" . "name" "platform") | quote }}
         # The hosted login page reads the tenant's brand assets from the blob service.
-        allowed-audiences: "{{ include "edk-enterprise.serviceAudience" (dict "root" . "name" "tenant-kms") }}{{ if (index .Values.services "blob").enabled }},{{ include "edk-enterprise.serviceAudience" (dict "root" . "name" "blob") }}{{ end }}"
+        {{- $outbound := list "tenant-kms" }}
+        {{- if .Values.integrations.workflow.enabled }}
+        {{- range $role := list "issuer" "verifier" }}
+        {{- if (index $.Values.services $role).enabled }}{{ $outbound = append $outbound $role }}{{ end }}
+        {{- end }}
+        {{- end }}
+        {{- if .Values.services.blob.enabled }}{{ $outbound = append $outbound "blob" }}{{ end }}
+        {{- if .Values.integrations.walletRuntime.enabled }}{{ $outbound = concat $outbound (list "wallet-unit" "service-email") }}{{ end }}
+        {{- $audiences := list }}
+        {{- range $role := $outbound }}{{ $audiences = append $audiences (include "edk-enterprise.serviceAudience" (dict "root" $ "name" $role)) }}{{ end }}
+        allowed-audiences: {{ join "," $audiences | quote }}
     {{- end }}
     security:
 {{ include "edk-enterprise.authenticationAssuranceDefaults" . | indent 6 }}
       workload-trust-policy:
         trusted_service_ids:
+          {{- range $role := $journey }}
+          - {{ index $.Values.serviceIdentity.serviceIds $role | quote }}
+          {{- end }}
+          {{- if .Values.integrations.walletRuntime.enabled }}
+          {{- range $role := list "wallet-unit" "wallet-interaction" "wallet-onboarding" }}
+          - {{ index $.Values.serviceIdentity.serviceIds $role | quote }}
+          {{- end }}
+          {{- end }}
           - {{ index .Values.serviceIdentity.serviceIds "tenant-kms" | quote }}
           {{- if (index .Values.services "did").enabled }}
           - {{ index .Values.serviceIdentity.serviceIds "did" | quote }}
@@ -87,6 +123,14 @@ data:
           # The platform's per-tenant signing workload keeps its workload identity here.
           - {{ index .Values.serviceIdentity.clientIds "as-signing-management" | quote }}
         service_client_bindings:
+          {{- range $role := $journey }}
+          "[{{ index $.Values.serviceIdentity.serviceIds $role }}]": {{ index $.Values.serviceIdentity.clientIds $role | quote }}
+          {{- end }}
+          {{- if .Values.integrations.walletRuntime.enabled }}
+          {{- range $role := list "wallet-unit" "wallet-interaction" "wallet-onboarding" }}
+          "[{{ index $.Values.serviceIdentity.serviceIds $role }}]": {{ index $.Values.serviceIdentity.clientIds $role | quote }}
+          {{- end }}
+          {{- end }}
           "[{{ index .Values.serviceIdentity.serviceIds "tenant-kms" }}]": {{ index .Values.serviceIdentity.clientIds "tenant-kms" | quote }}
           {{- if (index .Values.services "did").enabled }}
           "[{{ index .Values.serviceIdentity.serviceIds "did" }}]": {{ index .Values.serviceIdentity.clientIds "did" | quote }}
@@ -159,13 +203,54 @@ data:
             algorithm: ES256
           verifier-request-object-signing:
             algorithm: ES256
+    {{- if .Values.integrations.workflow.enabled }}
+    invitation:
+      handlers:
+        remote-actions: "credential.issuance,credential.verification"
+      workflow-workload: {{ .Values.serviceIdentity.clientIds.workflow | quote }}
+      callers:
+        "[{{ .Values.serviceIdentity.clientIds.workflow }}]":
+          actions: "credential.issuance,credential.verification"
+          operations: "create-one,create-batch,resend,cancel,get"
+        {{- if .Values.services.issuer.enabled }}
+        "[{{ .Values.serviceIdentity.clientIds.issuer }}]":
+          actions: "credential.issuance,credential.verification"
+          operations: "mint,create-one,create-batch,get,list,resolve,redeem,reserve"
+        {{- end }}
+        {{- if .Values.services.verifier.enabled }}
+        "[{{ .Values.serviceIdentity.clientIds.verifier }}]":
+          actions: "credential.verification"
+          operations: "mint,create-one,get,resolve,redeem"
+        {{- end }}
+    {{- end }}
     # Route KMS to the tenant KMS over gRPC; keep signature verify LOCAL so the AS
     # validates the platform bearer in-process against the keyless software provider.
     transport:
+      {{- if $journey }}
+      served-commands: "identity.directory.resolve-external-login,invitation.service.*"
+      {{- end }}
+      {{- if $ceilings }}
+      caller-command-restrictions: {{ $ceilings | toJson | quote }}
+      {{- end }}
       routing:
         configScope: APP
         modules:
 {{ include "edk-enterprise.remotePlatformRoutingModules" . | indent 10 }}
+          {{- if .Values.integrations.workflow.enabled }}
+          "[invitation-handler]":
+            services:
+              {{- range $role, $action := dict "issuer" "credential-issuance" "verifier" "credential-verification" }}
+              {{- if (index $.Values.services $role).enabled }}
+              "[{{ $action }}]":
+                target: SERVER
+                transport: GRPC
+                endpoint: {{ printf "grpc://%s:%v" (include "edk-enterprise.serviceName" (dict "root" $ "name" $role)) $.Values.grpc.port | quote }}
+                serviceTokenAudience: {{ include "edk-enterprise.serviceAudience" (dict "root" $ "name" $role) | quote }}
+                preferServiceTokenOverSessionBearer: true
+                timeoutMs: 15000
+              {{- end }}
+              {{- end }}
+          {{- end }}
           secret:
             target: SERVER
             transport: GRPC

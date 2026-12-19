@@ -2,11 +2,10 @@
 # shared PostgreSQL, tested callback delivery and explicit operator approval.
 # Use with the distributed EDK chart and the deployment's own base values.
 availability:
-  verifiedHaRoles: [verifier]
+  # The installation supplies availability.verifiedHaRoles separately after acceptance.
   spreadAcrossNodes: true
 services:
   verifier:
-    replicas: 2
     pdb:
       enabled: true
       minAvailable: 1

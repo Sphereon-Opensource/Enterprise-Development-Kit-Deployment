@@ -11,7 +11,11 @@ if [[ -z "$OUT_DIR" ]]; then
 fi
 shift || true
 
-mkdir -p "$AUTHORITY_ROOT" "$(dirname -- "$OUT_DIR")"
+if [[ -L "$AUTHORITY_ROOT" ]]; then
+  echo "secret-authority root cannot be a symbolic link" >&2
+  exit 2
+fi
+mkdir -p "$AUTHORITY_ROOT"
 AUTHORITY_ROOT="$(cd "$AUTHORITY_ROOT" && pwd -P)"
 OUT_DIR="$(cd "$(dirname -- "$OUT_DIR")" && pwd -P)/$(basename -- "$OUT_DIR")"
 case "$OUT_DIR/" in
@@ -28,7 +32,11 @@ for workload in "${WORKLOADS[@]}"; do
   [[ "$workload" =~ ^[a-z0-9-]+$ ]] || { echo "invalid workload: $workload" >&2; exit 2; }
 done
 
-rm -rf -- "$OUT_DIR"
+# Reserve a fresh window atomically. Never replace an active installation.
+mkdir -- "$OUT_DIR" || {
+  echo "authority output requires a fresh nonexistent destination" >&2
+  exit 2
+}
 mkdir -p "$OUT_DIR/central" "$OUT_DIR/public" "$OUT_DIR/workload"
 mint_pair() {
   local private_path="$1" public_path="$2"

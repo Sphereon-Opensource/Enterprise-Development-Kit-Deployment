@@ -1,0 +1,5 @@
+# Static capacity only. The site must already have approved the verifier
+# for concurrent execution. Do not combine with the autoscaler overlay.
+services:
+  verifier:
+    replicas: 3

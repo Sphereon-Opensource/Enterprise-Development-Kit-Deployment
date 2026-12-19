@@ -30,7 +30,41 @@ Rendered only for the platform service.
 {{- $bootstrap := .Values.platform.bootstrap }}
 {{- $licenseTrust := .Values.license.trust }}
 {{- $platformLoopbackUrl := printf "http://localhost:%v" .Values.services.platform.restPort }}
+{{- /* Apply the same destinations to the caller, bootstrap and per-tenant registration.
+       An optional role only receives an audience when it is deployed. */}}
+{{- $platformAudiences := list }}
+{{- range $role := list "tenant-as" "tenant-kms" "did" "verifier" "blob" }}
+{{- if (index $.Values.services $role).enabled }}
+{{- $platformAudiences = append $platformAudiences (include "edk-enterprise.serviceAudience" (dict "root" $ "name" $role)) }}
+{{- end }}
+{{- end }}
+{{- range $role := list "workflow" "portal" }}
+{{- if (index $.Values.integrations $role).enabled }}
+{{- $platformAudiences = append $platformAudiences (include "edk-enterprise.serviceAudience" (dict "root" $ "name" $role)) }}
+{{- end }}
+{{- end }}
+{{- if .Values.integrations.walletRuntime.enabled }}
+{{- range $role := list "wallet-onboarding" "service-email" }}
+{{- $platformAudiences = append $platformAudiences (include "edk-enterprise.serviceAudience" (dict "root" $ "name" $role)) }}
+{{- end }}
+{{- end }}
 {{- $secretBootstrapActors := .Values.secretManagement.internalResolution.allowedServiceActors }}
+{{- $journeyRoles := list }}
+{{- range $role := list "workflow" "portal" "inbox" }}
+{{- if (index $.Values.integrations $role).enabled }}
+{{- $journeyRoles = append $journeyRoles $role }}
+{{- $actor := index $.Values.serviceIdentity.clientIds $role }}
+{{- if not (has $actor $secretBootstrapActors) }}
+{{- $secretBootstrapActors = append $secretBootstrapActors $actor }}
+{{- end }}
+{{- end }}
+{{- end }}
+{{- if .Values.integrations.walletRuntime.enabled }}
+{{- range $role := list "wallet-unit" "wallet-interaction" "business-wallet-runtime" "service-email" }}
+{{- $journeyRoles = append $journeyRoles $role }}
+{{- $secretBootstrapActors = append $secretBootstrapActors (index $.Values.serviceIdentity.clientIds $role) }}
+{{- end }}
+{{- end }}
 {{- if and (index .Values.services "wallet-unit").enabled (not (has (index .Values.serviceIdentity.clientIds "wallet-unit") $secretBootstrapActors)) }}
 {{- $secretBootstrapActors = append $secretBootstrapActors (index .Values.serviceIdentity.clientIds "wallet-unit") }}
 {{- end }}
@@ -47,9 +81,6 @@ Rendered only for the platform service.
 {{- $secretWorkloadActorIds = append $secretWorkloadActorIds (printf "%s=%s" $clientId $workloadId) }}
 {{- end }}
 {{- end }}
-{{- if ne $bootstrap.issuer .Values.platform.externalBaseUrl }}
-{{- fail "platform.bootstrap.issuer must equal platform.externalBaseUrl; the platform AS issuer has a single canonical public origin" }}
-{{- end }}
 apiVersion: v1
 kind: ConfigMap
 metadata:
@@ -64,7 +95,14 @@ data:
   # environment variable name cannot express (the platform tenant datasource
   # and the hyphenated control-plane bootstrap keys).
   application.yml: |
+    {{- if or .Values.integrations.workflow.enabled .Values.integrations.portal.enabled .Values.integrations.inbox.enabled }}
+    # The platform publishes the journey APIs in addition to its enterprise APIs.
+    # An empty product uses the complete bundle in this image.
+    openapi:
+      published-product: ""
+    {{- else }}
 {{ include "edk-enterprise.openapiPublishedProductConfig" . | indent 4 }}
+    {{- end }}
     developer-console:
       gateway-services: {{ include "edk-enterprise.developerConsoleGatewayServices" . | quote }}
 {{ include "edk-enterprise.secretAuthorityPlatformConfig" . | indent 4 }}
@@ -106,13 +144,6 @@ data:
         # Routed KMS commands address the tenant-KMS service and the DID-signing key read addresses
         # the DID service, so the minted access token may name them; any audience outside this list
         # is refused before a secret is leased.
-        {{- /* The optional journey workloads add the audiences the platform routes to (integrations.workflow|portal). */}}
-        {{- $platformAudiences := list (include "edk-enterprise.serviceAudience" (dict "root" . "name" "tenant-kms")) (include "edk-enterprise.serviceAudience" (dict "root" . "name" "did")) (include "edk-enterprise.serviceAudience" (dict "root" . "name" "blob")) }}
-        {{- range $role := list "workflow" "portal" }}
-        {{- if (index $.Values.integrations $role).enabled }}
-        {{- $platformAudiences = append $platformAudiences (include "edk-enterprise.serviceAudience" (dict "root" $ "name" $role)) }}
-        {{- end }}
-        {{- end }}
         allowed-audiences: {{ join "," $platformAudiences | quote }}
         {{- if .Values.integrations.workflow.enabled }}
         # A person's lifecycle start and form translation reach the workflow worker with a token delegated for that
@@ -331,7 +362,7 @@ data:
         # Canonical control-plane identity used by platform-admin secret transitions.
         id: "platform"
         hosted-as:
-          issuer: {{ $bootstrap.issuer | quote }}
+          issuer: {{ include "edk-enterprise.platformOrigin" $ | quote }}
         owner:
           {{- if $bootstrap.automatic }}
           email: {{ required "platform.bootstrap.owner.email is required when platform.bootstrap.automatic=true" $bootstrap.owner.email | quote }}
@@ -365,7 +396,7 @@ data:
           scopes-supported: "openid,profile,email"
           grant-types-enabled: "authorization_code,urn:ietf:params:oauth:grant-type:pre-authorized_code,client_credentials,refresh_token,urn:ietf:params:oauth:grant-type:token-exchange"
           {{- $staticClients := dict }}
-          {{- range $role := list "platform" "tenant-kms" "tenant-as" "issuer" "did" "blob" "verifier" "wallet-unit" "wallet-interaction" "wallet-onboarding" "workflow" "portal" "inbox" }}
+          {{- range $role := list "platform" "tenant-kms" "tenant-as" "issuer" "did" "blob" "verifier" "wallet-unit" "wallet-interaction" "wallet-onboarding" "workflow" "portal" "inbox" "business-wallet-runtime" "service-email" }}
           {{- $ctx := dict "root" $ "role" $role }}
           {{- if and (ne (include "edk-enterprise.serviceIdentity.skipStatic" $ctx) "true") (or (has $role (list "platform" "tenant-kms" "tenant-as")) (eq (include "edk-enterprise.serviceIdentity.roleNeedsClientSecret" $ctx) "true")) }}
           {{- $_ := set $staticClients $role true }}
@@ -392,7 +423,7 @@ data:
               client-secret: {{ include "edk-enterprise.serviceIdentity.clientSecretEnvInterpolation" "platform" }}
               grant-types: "client_credentials,urn:ietf:params:oauth:grant-type:token-exchange"
               default-access-token-audience: {{ include "edk-enterprise.serviceAudience" (dict "root" . "name" "platform") | quote }}
-              allowed-access-token-audiences: {{ printf "%s,%s,%s" (include "edk-enterprise.serviceAudience" (dict "root" . "name" "tenant-kms")) (include "edk-enterprise.serviceAudience" (dict "root" . "name" "did")) (include "edk-enterprise.serviceAudience" (dict "root" . "name" "blob")) | quote }}
+              allowed-access-token-audiences: {{ join "," $platformAudiences | quote }}
               # Always rendered: the platform's own bootstrap token. It is deliberately not in the internal-resolution
               # actors, which would widen secret.value.resolve.
               token-exchange:
@@ -508,9 +539,9 @@ data:
               {{- end }}
             {{- end }}
             {{- /* Optional journey workloads deployed beside this release (integrations.workflow|portal|inbox). */}}
-            {{- range $role := list "workflow" "portal" "inbox" }}
+            {{- range $role := list "workflow" "portal" "inbox" "business-wallet-runtime" "service-email" }}
             {{- if index $staticClients $role }}
-            {{ $role }}:
+            {{ if eq $role "service-email" }}email{{ else }}{{ trimSuffix "-runtime" $role }}{{ end }}:
               client-id: {{ index $.Values.serviceIdentity.clientIds $role | quote }}
               client-secret: {{ include "edk-enterprise.serviceIdentity.clientSecretEnvInterpolation" $role }}
               grant-types: "client_credentials,urn:ietf:params:oauth:grant-type:token-exchange"
@@ -632,6 +663,9 @@ data:
 {{ include "edk-enterprise.authenticationAssuranceDefaults" . | indent 6 }}
       workload-trust-policy:
         trusted_service_ids:
+          {{- range $role := $journeyRoles }}
+          - {{ index $.Values.serviceIdentity.serviceIds $role | quote }}
+          {{- end }}
           - {{ index .Values.serviceIdentity.serviceIds "tenant-kms" | quote }}
           {{- if (index .Values.services "did").enabled }}
           - {{ index .Values.serviceIdentity.serviceIds "did" | quote }}
@@ -645,6 +679,9 @@ data:
           {{- if (index .Values.services "verifier").enabled }}
           - {{ index .Values.serviceIdentity.serviceIds "verifier" | quote }}
           {{- end }}
+          {{- if eq (include "edk-enterprise.verifierSplitActive" .) "true" }}
+          - "service-oid4vp-api"
+          {{- end }}
           - {{ index .Values.serviceIdentity.serviceIds "tenant-as" | quote }}
           {{- if (index .Values.services "wallet-unit").enabled }}
           - {{ index .Values.serviceIdentity.serviceIds "wallet-unit" | quote }}
@@ -656,6 +693,9 @@ data:
           - {{ index .Values.serviceIdentity.serviceIds "wallet-onboarding" | quote }}
           {{- end }}
         service_client_bindings:
+          {{- range $role := $journeyRoles }}
+          "[{{ index $.Values.serviceIdentity.serviceIds $role }}]": {{ index $.Values.serviceIdentity.clientIds $role | quote }}
+          {{- end }}
           "[{{ index .Values.serviceIdentity.serviceIds "tenant-kms" }}]": {{ index .Values.serviceIdentity.clientIds "tenant-kms" | quote }}
           {{- if (index .Values.services "did").enabled }}
           "[{{ index .Values.serviceIdentity.serviceIds "did" }}]": {{ index .Values.serviceIdentity.clientIds "did" | quote }}
@@ -669,6 +709,9 @@ data:
           {{- if (index .Values.services "verifier").enabled }}
           "[{{ index .Values.serviceIdentity.serviceIds "verifier" }}]": {{ index .Values.serviceIdentity.clientIds "verifier" | quote }}
           {{- end }}
+          {{- if eq (include "edk-enterprise.verifierSplitActive" .) "true" }}
+          "[service-oid4vp-api]": "verifier-api-service"
+          {{- end }}
           "[{{ index .Values.serviceIdentity.serviceIds "tenant-as" }}]": {{ index .Values.serviceIdentity.clientIds "tenant-as" | quote }}
           {{- if (index .Values.services "wallet-unit").enabled }}
           "[{{ index .Values.serviceIdentity.serviceIds "wallet-unit" }}]": {{ index .Values.serviceIdentity.clientIds "wallet-unit" | quote }}
@@ -681,6 +724,16 @@ data:
           {{- end }}
     {{- if and (or .Values.serviceIdentity.internalClientExistingSecret (eq (include "edk-enterprise.serviceIdentity.skipStatic" (dict "root" $ "role" "platform")) "true")) (or (index .Values.services "tenant-kms").enabled (index .Values.services "tenant-as").enabled) }}
     transport:
+      {{- $delegated := list }}
+      {{- if .Values.integrations.workflow.enabled }}
+      {{- $delegated = append $delegated (dict "callerId" .Values.serviceIdentity.clientIds.workflow "tenantScoped" true "allowedCommands" (list "organization.case-lifecycle.reserve-form" "organization.case-lifecycle.reserve" "organization.case-lifecycle.authorize" "organization.case.review-source" "organization.case.read")) }}
+      {{- end }}
+      {{- if .Values.integrations.inbox.enabled }}
+      {{- $delegated = append $delegated (dict "callerId" .Values.serviceIdentity.clientIds.inbox "tenantScoped" true "allowedCommands" (list "forms.submission-bindings.read" "forms.sessions.get" "forms.sessions.update-field-values" "forms.sessions.submit" "forms.submissions.read")) }}
+      {{- end }}
+      {{- if $delegated }}
+      on-behalf-command-restrictions: {{ $delegated | toJson | quote }}
+      {{- end }}
       routing:
         modules:
           {{- if (index .Values.services "blob").enabled }}
@@ -793,6 +846,23 @@ data:
           {{- end }}
           {{- if .Values.integrations.workflow.enabled }}
           {{- $workflowEndpoint := include "edk-enterprise.journeyGrpcEndpoint" (dict "root" . "role" "workflow") }}
+          {{- if .Values.services.verifier.enabled }}
+          oid4vp:
+            serviceTokenAudience: {{ include "edk-enterprise.serviceAudience" (dict "root" . "name" "verifier") | quote }}
+            preferServiceTokenOverSessionBearer: true
+            timeoutMs: 10000
+            services:
+              universal:
+                commands:
+                  "[oid4vp.universal.status]": &caseVerifier
+                    target: SERVER
+                    transport: GRPC
+                    endpoint: {{ printf "grpc://%s:%v" (include "edk-enterprise.serviceName" (dict "root" . "name" "verifier")) .Values.grpc.port | quote }}
+                  "[oid4vp.universal.create]": *caseVerifier
+              verifier:
+                commands:
+                  "[oid4vp.verifier.template-execute]": *caseVerifier
+          {{- end }}
           # Lifecycle execution belongs to the optional workflow worker. A person's start and form translation carry a
           # token delegated for that person, never the platform's own.
           lifecycle:
@@ -829,12 +899,25 @@ data:
                 endpoint: {{ $workflowEndpoint | quote }}
                 preferServiceTokenOverSessionBearer: false
                 delegationMode: REQUIRED
-              "[form-operation]":
+              {{- range $service := list "[form-operation]" "[human-task]" "forms" }}
+              {{ $service | quote }}:
                 target: SERVER
                 transport: GRPC
                 endpoint: {{ $workflowEndpoint | quote }}
                 preferServiceTokenOverSessionBearer: false
                 delegationMode: REQUIRED
+              {{- end }}
+          {{- end }}
+          {{- if .Values.integrations.inbox.enabled }}
+          inbox:
+            services:
+              notices:
+                target: SERVER
+                transport: GRPC
+                endpoint: {{ include "edk-enterprise.journeyGrpcEndpoint" (dict "root" . "role" "inbox") | quote }}
+                serviceTokenAudience: {{ include "edk-enterprise.serviceAudience" (dict "root" . "name" "inbox") | quote }}
+                preferServiceTokenOverSessionBearer: true
+                timeoutMs: 15000
           {{- end }}
           {{- if .Values.integrations.portal.enabled }}
           portal:
@@ -850,6 +933,35 @@ data:
           delegationMode: DISABLED
         {{- end }}
     {{- end }}
+    # The connector vault (connector.vault.store-id) and staged vocabulary inbox:
+    # tenant-scoped ciphertext rows in the tenant database (blob_store). This ConfigMap
+    # replaces the image's /app/config/application.yml, so both stores and their
+    # metadata index must be declared here.
+    blob:
+      stores:
+        connector-vault:
+          type: database
+          scopeBinding: TENANT
+        vocabulary-sources:
+          type: database
+          scopeBinding: TENANT
+    connector:
+      vault:
+        store-id: connector-vault
+        kms-workload-route: false
+    kv:
+      stores:
+        blob:
+          metadata:
+            type: KvStoreConfig
+            backendId: database
+            scopeBinding: TENANT
+        {{- if .Values.integrations.workflow.enabled }}
+        workflow-forms:
+          type: KvStoreConfig
+          backendId: database
+          scopeBinding: TENANT
+        {{- end }}
     # First-boot operator owner and installation identity for the control-plane.
     app:
       deployment-mode: {{ $bootstrap.deploymentMode | quote }}
@@ -857,15 +969,20 @@ data:
       # The platform migrates every schema of the installation. The schemas only the wallet services use
       # are created when one of those workloads is enabled.
       migration:
-        wallet-service-schemas: {{ or (index .Values.services "wallet-unit").enabled (index .Values.services "wallet-interaction").enabled (index .Values.services "wallet-onboarding").enabled (index .Values.services "business-wallet").enabled | quote }}
+        wallet-service-schemas: {{ or .Values.integrations.walletRuntime.enabled (index .Values.services "wallet-unit").enabled (index .Values.services "wallet-interaction").enabled (index .Values.services "wallet-onboarding").enabled (index .Values.services "business-wallet").enabled | quote }}
       # Workloads that read hosted AS authority: the tenant AS signing runtime and the tenant KMS
       # custody checks for hosted AS signing keys.
       authorization-server-authority:
         allowed-service-actors: {{ printf "%s,%s" (index .Values.serviceIdentity.clientIds "tenant-as") (index .Values.serviceIdentity.clientIds "tenant-kms") | quote }}
       # Every satellite that consumes the remote platform configuration source must
       # be authorized from the same canonical actor list as secret resolution.
+      {{- /* In split verifier placement, verifier-api-service reads tenant config without gaining opaque-secret resolution authority. */ -}}
+      {{- $configDistributionActors := $secretBootstrapActors }}
+      {{- if and (eq (include "edk-enterprise.verifierSplitActive" .) "true") (not (has "verifier-api-service" $configDistributionActors)) }}
+      {{- $configDistributionActors = append $configDistributionActors "verifier-api-service" }}
+      {{- end }}
       config-distribution:
-        allowed-service-actors: {{ join "," $secretBootstrapActors | quote }}
+        allowed-service-actors: {{ join "," $configDistributionActors | quote }}
       setup:
         license-request:
           default-alias: {{ .Values.platform.setup.licenseRequest.defaultAlias | quote }}
@@ -995,11 +1112,36 @@ data:
           auto-generate: true
         {{- if or .Values.serviceIdentity.internalClientExistingSecret (eq (include "edk-enterprise.serviceIdentity.skipStatic" (dict "root" $ "role" "platform")) "true") }}
         internal-clients:
+          {{- if .Values.integrations.walletRuntime.enabled }}
+          authorization-server:
+            additional-audiences: {{ printf "%s,%s" (include "edk-enterprise.serviceAudience" (dict "root" . "name" "wallet-unit")) (include "edk-enterprise.serviceAudience" (dict "root" . "name" "service-email")) | quote }}
+          issuer:
+            additional-audiences: {{ include "edk-enterprise.serviceAudience" (dict "root" . "name" "business-wallet-runtime") | quote }}
+          {{- end }}
           additional:
+            {{- if .Values.integrations.walletRuntime.enabled }}
+            email:
+              client-id: {{ index .Values.serviceIdentity.clientIds "service-email" | quote }}
+              allowed-audiences: {{ printf "%s,%s" (include "edk-enterprise.serviceAudience" (dict "root" . "name" "platform")) (include "edk-enterprise.serviceAudience" (dict "root" . "name" "blob")) | quote }}
+            {{- range $role := list "wallet-unit" "wallet-interaction" "wallet-onboarding" "business-wallet-runtime" }}
+            {{- $extra := include "edk-enterprise.serviceIdentity.extraStsAudiencesCsv" (dict "root" $ "role" $role) | splitList "," }}
+            {{- if has $role (list "wallet-unit" "wallet-interaction") }}
+            {{- $extra = append $extra (include "edk-enterprise.serviceAudience" (dict "root" $ "name" "tenant-as")) }}
+            {{- else if eq $role "business-wallet-runtime" }}
+            {{- $extra = append $extra (include "edk-enterprise.serviceAudience" (dict "root" $ "name" "platform")) }}
+            {{- end }}
+            {{ trimSuffix "-runtime" $role }}:
+              client-id: {{ index $.Values.serviceIdentity.clientIds $role | quote }}
+              allowed-audiences: {{ join "," (uniq $extra) | quote }}
+              {{- if eq $role "wallet-interaction" }}
+              grant-types: "client_credentials,urn:ietf:params:oauth:grant-type:token-exchange"
+              {{- end }}
+            {{- end }}
+            {{- end }}
             # The platform's own outgoing identity, registered per tenant like the built-in roles.
             platform:
               client-id: {{ index .Values.serviceIdentity.clientIds "platform" | quote }}
-              allowed-audiences: {{ printf "%s,%s" (include "edk-enterprise.serviceAudience" (dict "root" . "name" "tenant-kms")) (include "edk-enterprise.serviceAudience" (dict "root" . "name" "did")) | quote }}
+              allowed-audiences: {{ join "," $platformAudiences | quote }}
             {{- if .Values.integrations.workflow.enabled }}
             # The tenant-bound client the platform's person-delegated workflow calls are minted with.
             platform-delegation:
@@ -1014,6 +1156,11 @@ data:
             {{ $role }}:
               client-id: {{ index $.Values.serviceIdentity.clientIds $role | quote }}
               allowed-audiences: {{ printf "%s,%s" (include "edk-enterprise.serviceAudience" (dict "root" $ "name" "platform")) (include "edk-enterprise.serviceIdentity.extraStsAudiencesCsv" (dict "root" $ "role" $role)) | quote }}
+              {{- if has $role (list "workflow" "inbox") }}
+              grant-types: "client_credentials,urn:ietf:params:oauth:grant-type:token-exchange"
+              user-delegation-source: {{ include "edk-enterprise.serviceAudience" (dict "root" $ "name" $role) | quote }}
+              user-delegation-audiences: {{ include "edk-enterprise.serviceAudience" (dict "root" $ "name" "platform") | quote }}
+              {{- end }}
             {{- end }}
             {{- end }}
         {{- end }}
@@ -1064,6 +1211,12 @@ data:
       owner:
         serves-platform-tenant: true
       workflow-workload: "workflow-service"
+      {{- if .Values.integrations.workflow.enabled }}
+      callers:
+        "[{{ .Values.serviceIdentity.clientIds.workflow }}]":
+          actions: "credential.issuance"
+          operations: "list"
+      {{- end }}
     # License trust anchor and recipient binding. The platform is the local
     # licensing authority; it trusts the installed license bundle's root CA via
     # this path, and decrypts the license envelope with the recipient key it

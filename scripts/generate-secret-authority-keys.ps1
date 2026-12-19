@@ -9,7 +9,7 @@
   confined to compose/.secret-authority. For an independently owned diagnostic
   environment, -ExternalOutputRoot selects an explicit existing owned root;
   -OutputDirectory must be an absolute, nonexistent child of that root.
-  External mode never deletes or adopts an existing destination.
+  Neither mode deletes or adopts an existing destination.
   Private key material must never be committed.
 #>
 [CmdletBinding()]
@@ -64,8 +64,8 @@ if (-not $resolvedOutput.StartsWith(
   )) {
   throw "Secret-authority output must be contained by ${allowedRoot}: $resolvedOutput"
 }
-# Check every existing ancestor before creating output or removing an ordinary
-# customer window. A junction must not redirect either operation outside its root.
+# Check every existing ancestor before creation. A junction must not redirect
+# output outside the selected root.
 $scanPath = $resolvedOutput
 while ($scanPath) {
   if (Test-Path -LiteralPath $scanPath) {
@@ -78,15 +78,16 @@ while ($scanPath) {
   if ($parentPath -eq $scanPath) { break }
   $scanPath = $parentPath
 }
-if ($externalOutput) {
-  if (Test-Path -LiteralPath $resolvedOutput) {
-    throw 'External authority output requires a fresh nonexistent destination.'
-  }
-  # Do not use Force: a concurrent creator must not turn this into adoption.
-  New-Item -ItemType Directory -Path $resolvedOutput -ErrorAction Stop | Out-Null
-} elseif (Test-Path -LiteralPath $resolvedOutput) {
-  Remove-Item -LiteralPath $resolvedOutput -Recurse -Force
+if (Test-Path -LiteralPath $resolvedOutput) {
+  throw 'Authority output requires a fresh nonexistent destination. Keep the existing key window.'
 }
+foreach ($workloadId in $Workload) {
+  if ([string]::IsNullOrWhiteSpace($workloadId) -or $workloadId -notmatch '^[a-z0-9-]+$') {
+    throw "Invalid secret-authority workload id '$workloadId'."
+  }
+}
+# Reserve a fresh window without Force. Concurrent retries must fail closed.
+New-Item -ItemType Directory -Path $resolvedOutput -ErrorAction Stop | Out-Null
 foreach ($directory in @('central', 'public', 'workload')) {
   New-Item -ItemType Directory -Force -Path (Join-Path $resolvedOutput $directory) | Out-Null
 }
@@ -108,9 +109,6 @@ $centralPrivate = Join-Path $resolvedOutput 'central\permit-signing.pem'
 $centralPublic = Join-Path $resolvedOutput 'public\central-permit.pub.pem'
 New-Ed25519KeyPair -PrivatePath $centralPrivate -PublicPath $centralPublic
 foreach ($workloadId in $Workload) {
-  if ([string]::IsNullOrWhiteSpace($workloadId) -or $workloadId -notmatch '^[a-z0-9-]+$') {
-    throw "Invalid secret-authority workload id '$workloadId'."
-  }
   New-Ed25519KeyPair `
     -PrivatePath (Join-Path $resolvedOutput "workload\$workloadId\assertion.pem") `
     -PublicPath (Join-Path $resolvedOutput "public\$workloadId-assertion.pub.pem")

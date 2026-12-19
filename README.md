@@ -143,8 +143,9 @@ Set the two values that only you can choose:
 
 Keep `EDK_DEPLOYMENT_MODE=prod` and leave `EDK_OWNER_INITIAL_CREDENTIAL` empty
 for a customer installation. First-run setup creates the operator account.
-Every other value in the template is either generated in the next step or has a
-working default. The comments in `compose/.env.example` describe each one.
+The base file defaults to production mode. Review the
+[secret inventory](docs/native-deployment.md#compose-secrets-and-external-inputs)
+before completing the site environment.
 
 ### 2. Generate the keys and secrets
 
@@ -171,7 +172,7 @@ Then complete `compose/.env`. Node.js 20 or later is required:
 node ./scripts/generate-compose-secrets.mjs
 ```
 
-The script fills every empty secret with an independent random value: database
+The script generates missing and empty secrets independently. These include database
 and role passwords, the keystore password, internal service client secrets,
 the admin console client secret, the issuer pipeline keys, and the federation
 session key. It also copies
@@ -181,9 +182,10 @@ is already set, so it is safe to run again, and you may enter values from your
 own secret manager before running it.
 
 Keep `compose/.env` and `compose/.secret-authority/` private and back them up
-together with the databases and keystore volumes. Do not run the
-secret-authority generator again against an active installation unless you are
-performing a planned key rotation.
+together with the databases and keystore volumes. Both key generators refuse
+an existing destination, including an empty directory. Reuse the current
+window on retries. For planned rotation, prepare a separate fresh directory
+and coordinate the new key mounts and authority coordinates for every role.
 
 ### 3. Choose one Compose gateway mode
 
@@ -192,10 +194,10 @@ Do not combine gateway overlays.
 
 | Mode | Files | When to use it |
 | --- | --- | --- |
-| Local TLS evaluation | `docker-compose.yml` and `docker-compose.gateway.yml` | Use this mode with `EDK_PLATFORM_BASE_DOMAIN=saas.localtest.me`, the generated local CA, and the included Traefik routing configuration. |
+| Local TLS evaluation | `docker-compose.yml` and `docker-compose.gateway.yml` plus `docker-compose.gateway-local-trust.yml` | Use this mode with `EDK_PLATFORM_BASE_DOMAIN=saas.localtest.me`, the generated local CA, and the included Traefik routing configuration. |
 | Existing public wildcard certificate | `docker-compose.yml` and the rendered `docker-compose.public-cert.yml` | Use this mode after rendering the public-domain routes and placing `wildcard.crt` and `wildcard.key` in `compose/gateway/certs/`. |
 | Automated Let's Encrypt | `docker-compose.yml` and the rendered `docker-compose.letsencrypt.yml` | Use this mode when Traefik can complete ACME validation. Use DNS-01 for a wildcard certificate. |
-| Base file only | `docker-compose.yml` | Use this mode only for loopback diagnostics. It exposes individual HTTP ports and is not a customer URL model. |
+| Base file only | `docker-compose.yml` | No host ports. For single-instance checks add `docker-compose.loopback-probes.yml`. |
 
 For a local TLS evaluation, generate and trust the local certificate.
 
@@ -236,7 +238,7 @@ For the local gateway path, validate the fully merged Compose model before it
 changes containers:
 
 ```text
-docker compose --project-directory ./compose -f ./compose/docker-compose.yml -f ./compose/docker-compose.gateway.yml config --quiet
+docker compose --project-directory ./compose -f ./compose/docker-compose.yml -f ./compose/docker-compose.gateway.yml -f ./compose/docker-compose.gateway-local-trust.yml config --quiet
 ```
 
 Use the install and upgrade wrapper. The wrapper validates the model, pulls the
@@ -257,7 +259,8 @@ $Tag = '<approved-release-tag>'
   -ComposeDir .\compose `
   -File @(
     '.\compose\docker-compose.yml',
-    '.\compose\docker-compose.gateway.yml'
+    '.\compose\docker-compose.gateway.yml',
+    '.\compose\docker-compose.gateway-local-trust.yml'
   )
 ```
 
@@ -270,10 +273,11 @@ bash ./scripts/upgrade-compose.sh \
   --image-tag "$TAG" \
   --compose-dir ./compose \
   --file ./compose/docker-compose.yml \
-  --file ./compose/docker-compose.gateway.yml
+  --file ./compose/docker-compose.gateway.yml \
+  --file ./compose/docker-compose.gateway-local-trust.yml
 ```
 
-Replace `docker-compose.gateway.yml` with the one rendered public gateway
+Replace both local gateway files with the one rendered public gateway
 overlay when installing on a public domain. Keep the same file list for every
 later status, stop, start, and upgrade command.
 
@@ -285,7 +289,7 @@ backups of both databases before every upgrade.
 Check the resulting containers with:
 
 ```text
-docker compose --project-directory ./compose -f ./compose/docker-compose.yml -f ./compose/docker-compose.gateway.yml ps
+docker compose --project-directory ./compose -f ./compose/docker-compose.yml -f ./compose/docker-compose.gateway.yml -f ./compose/docker-compose.gateway-local-trust.yml ps
 ```
 
 On a new installation, workload health responses can report
@@ -308,13 +312,13 @@ generates a service client secret when it creates the client.
 Stop containers while keeping them and all data:
 
 ```text
-docker compose --project-directory ./compose -f ./compose/docker-compose.yml -f ./compose/docker-compose.gateway.yml stop
+docker compose --project-directory ./compose -f ./compose/docker-compose.yml -f ./compose/docker-compose.gateway.yml -f ./compose/docker-compose.gateway-local-trust.yml stop
 ```
 
 Remove containers and networks while preserving named data volumes:
 
 ```text
-docker compose --project-directory ./compose -f ./compose/docker-compose.yml -f ./compose/docker-compose.gateway.yml down
+docker compose --project-directory ./compose -f ./compose/docker-compose.yml -f ./compose/docker-compose.gateway.yml -f ./compose/docker-compose.gateway-local-trust.yml down
 ```
 
 Adding `--volumes` deletes the bundled PostgreSQL data and keystore volumes.
@@ -347,7 +351,9 @@ required only when the installation deliberately selects that integration.
   provide an approved external ingress and TLS design.
 - Provide a default StorageClass or explicit existing claims for the platform
   and tenant KMS keystores.
-- Provide two reachable PostgreSQL 15 or newer databases.
+- Provide separate PostgreSQL 15 or newer servers and a CNI that enforces
+  ingress and egress NetworkPolicy. Complete the [network preflight](docs/native-deployment.md#kubernetes-network-prerequisites)
+  for both Service addresses and direct database IPs.
 - Install OpenSSL, Node.js, and Bash on the administration host when using
   `scripts/upgrade-helm.sh`.
 - Obtain `enterprise-image-set.json` with the release when the selected release
@@ -356,114 +362,25 @@ required only when the installation deliberately selects that integration.
 
 ### 1. Create a maintained values file
 
-Create `customer-values.yaml` outside the chart directory and keep it as the
-installation's maintained configuration. Start with the following structure and
-replace every example value.
+Start from [customer-site.yaml](helm/edk-enterprise/examples/customer-site.yaml).
+Keep the copy outside the chart and use it for every install and upgrade.
 
-```yaml
-global:
-  imageTag: "<approved-release-tag>"
-  imagePullSecrets:
-    - edk-registry-credentials
-  platformBaseDomain: example.com
+~~~sh
+cp helm/edk-enterprise/examples/customer-site.yaml customer-values.yaml
+~~~
 
-database:
-  platform:
-    host: platform-postgres.example.net
-    port: 5432
-    name: edk_platform
-    existingSecret: edk-platform-postgres
-    usernameKey: username
-    passwordKey: password
-  secretManagement:
-    existingSecret: edk-secret-management-database
-    adminPasswordKey: admin-password
-    tenantPasswordKey: tenant-password
-    platformServingPasswordKey: platform-serving-password
-    platformRuntimePasswordKey: platform-runtime-password
-    tenantRuntimePasswordKey: tenant-runtime-password
-  tenant:
-    host: tenant-postgres.example.net
-    port: 5432
-    name: edk_tenant
-    existingSecret: edk-tenant-postgres
-    runtimeSecret: edk-tenant-runtime-postgres
-    usernameKey: username
-    passwordKey: password
-    isolation: schema
-    schemaPattern: "tenant_{id}"
+Set the approved release tag, customer base domain, stable installation ID and
+installed GatewayClass. Verify database names, Secret names and selectors
+against your cluster. The example uses separate in-namespace PostgreSQL
+Services named `edk-platform-postgres` and `edk-tenant-postgres` and a wildcard
+TLS Secret named `edk-wildcard-tls`. External databases require explicit
+network policy destinations matching the actual database hosts.
 
-platform:
-  externalBaseUrl: https://platform.example.com
-  onboarding:
-    deploymentId: "<stable-installation-id>"
-  bootstrap:
-    automatic: false
-    issuer: https://platform.example.com
-    deploymentMode: prod
-
-serviceIdentity:
-  internalClientExistingSecret: edk-runtime-secrets
-  clientSecretKeys:
-    tenant-kms: kms-service-client-secret
-    tenant-as: tenant-as-service-client-secret
-    did: did-service-client-secret
-    blob: blob-service-client-secret
-    issuer: issuer-service-client-secret
-    verifier: verifier-service-client-secret
-    trust-domain-identifier: trust-domain-service-client-secret
-    as-signing-management: as-signing-service-client-secret
-
-keystore:
-  existingSecret: edk-runtime-secrets
-  passwordKey: keystore-password
-
-portalBff:
-  existingSecret: edk-runtime-secrets
-  clientSecretKey: admin-console-portal-bff-secret
-
-issuerPipeline:
-  existingSecret: edk-issuer-pipeline-secrets
-  masterKekKey: master-kek
-  blindIndexKey: blind-index-key
-
-federationSessionEncryption:
-  existingSecret: edk-federation-session
-  key: federation-session-encryption-key
-
-secretAuthority:
-  existingSecrets:
-    platform: edk-secret-authority-platform
-    tenant-kms: edk-secret-authority-tenant-kms
-    tenant-as: edk-secret-authority-tenant-as
-    did: edk-secret-authority-did
-    blob: edk-secret-authority-blob
-    issuer: edk-secret-authority-issuer
-    verifier: edk-secret-authority-verifier
-
-gateway:
-  enabled: true
-  className: "<installed-gateway-class>"
-  operatorHost: platform
-  baseDomain: example.com
-  tls:
-    mode: secret
-    secretName: edk-wildcard-tls
-
-ingress:
-  legacy:
-    enabled: false
-```
-
-`global.platformBaseDomain`, `platform.externalBaseUrl`,
-`platform.bootstrap.issuer`, and `gateway.baseDomain` must describe the same
-public installation. `platform.externalBaseUrl` and
-`platform.bootstrap.issuer` must be identical.
-
-The files under `helm/edk-enterprise/examples/` are focused overlays. They show
-database, gateway, telemetry, or local-cluster choices, but they are not complete
-production values files. Merge the relevant settings into the maintained site
-file and review the result.
+The operator origin is derived from `global.platformBaseDomain` and
+`gateway.operatorHost`. With the chart Gateway enabled, conflicting explicit
+domain, external URL or hosted AS issuer overrides fail rendering. The
+[deployment guide](docs/native-deployment.md) covers replica ownership,
+health checks, isolation and rollback. Other example files are overlays.
 
 ### 2. Create the namespace, registry Secret, and TLS Secret
 
@@ -522,6 +439,13 @@ kubectl -n edk create secret generic edk-secret-management-database \
 If wallet onboarding is enabled, include a separate `onboarding-admin-password`
 key for that workload in the same Secret.
 
+The OpenID Federation library uses a separate `oidfed` database on the
+tenant PostgreSQL server by default. Provision `edk-oidfed-postgres` with
+owner credentials for migration and `edk-oidfed-runtime-postgres` with a
+separate data-only role for the tenant AS. Each Secret has `username` and
+`password` keys. Follow the [database grants](helm/edk-enterprise/README.md)
+before starting the workloads.
+
 ### 4. Prepare runtime, issuer pipeline and federation session Secrets
 
 `scripts/upgrade-helm.sh` creates `edk-runtime-secrets` and
@@ -533,6 +457,7 @@ When installing directly with Helm, create these objects before rendering:
 
 ```bash
 kubectl -n edk create secret generic edk-runtime-secrets \
+  --from-literal=platform-service-client-secret='<independent-random-secret>' \
   --from-literal=kms-service-client-secret='<independent-random-secret>' \
   --from-literal=tenant-as-service-client-secret='<independent-random-secret>' \
   --from-literal=did-service-client-secret='<independent-random-secret>' \

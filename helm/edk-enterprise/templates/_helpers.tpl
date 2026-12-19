@@ -16,7 +16,7 @@ origin is always present; tenant wallet origins and optional docs origins are
 merged without weakening the policy to a wildcard.
 */}}
 {{- define "edk-enterprise.browserCorsOrigins" -}}
-{{- $origins := list .Values.platform.externalBaseUrl -}}
+{{- $origins := list (include "edk-enterprise.platformOrigin" .) -}}
 {{- range (.Values.platform.corsOrigins | default (list)) -}}
 {{- $origins = append $origins . -}}
 {{- end -}}
@@ -28,8 +28,49 @@ merged without weakening the policy to a wildcard.
 {{- join "," (uniq $origins) -}}
 {{- end -}}
 
+{{- define "edk-enterprise.serviceRoleName" -}}
+{{- if eq . "verifierApi" -}}
+verifier-api
+{{- else -}}
+{{- . -}}
+{{- end -}}
+{{- end -}}
+
+{{- define "edk-enterprise.verifierBackendPlacement" -}}
+{{- $verifier := default dict .Values.services.verifier -}}
+{{- lower (trim (toString (default "integrated" $verifier.backendPlacement))) -}}
+{{- end -}}
+
+{{- define "edk-enterprise.verifierApiEnabled" -}}
+{{- $api := default dict .Values.services.verifierApi -}}
+{{- if default false $api.enabled }}true{{ else }}false{{ end -}}
+{{- end -}}
+
+{{- define "edk-enterprise.verifierCompactActive" -}}
+{{- if and (eq (include "edk-enterprise.topologyMode" .) "distributed") .Values.services.verifier.enabled (eq (include "edk-enterprise.verifierBackendPlacement" .) "compact") }}true{{ else }}false{{ end -}}
+{{- end -}}
+
+{{- define "edk-enterprise.verifierSplitActive" -}}
+{{- if and (eq (include "edk-enterprise.topologyMode" .) "distributed") .Values.services.verifier.enabled (eq (include "edk-enterprise.verifierBackendPlacement" .) "split") (eq (include "edk-enterprise.verifierApiEnabled" .) "true") }}true{{ else }}false{{ end -}}
+{{- end -}}
+
+{{- define "edk-enterprise.verifierServedCommands" -}}
+{{- $commands := list "invitation-handler.*" -}}
+{{- if .Values.integrations.workflow.enabled -}}
+{{- $commands = concat $commands (list "oid4vp.verifier.template-execute" "oid4vp.universal.status") -}}
+{{- end -}}
+{{- if .Values.integrations.portal.enabled -}}
+{{- $commands = concat $commands (list "oid4vp.verifier.template-get" "oid4vp.verifier.template-execute" "oid4vp.universal.create" "oid4vp.universal.status" "oid4vp.universal.delete") -}}
+{{- end -}}
+{{- if eq (include "edk-enterprise.verifierSplitActive" .) "true" -}}
+{{- $commands = concat $commands (list "oid4vp.backend.create" "oid4vp.backend.status" "oid4vp.backend.delete") -}}
+{{- end -}}
+{{- join "," (uniq $commands) -}}
+{{- end -}}
+
 {{- define "edk-enterprise.serviceName" -}}
-{{- printf "%s-%s" (include "edk-enterprise.fullname" .root) .name | trunc 63 | trimSuffix "-" -}}
+{{- $role := include "edk-enterprise.serviceRoleName" .name -}}
+{{- printf "%s-%s" (include "edk-enterprise.fullname" .root) $role | trunc 63 | trimSuffix "-" -}}
 {{- end -}}
 
 {{/* Identity-plane ClusterIP used before serving-ready. Tenant-KMS dials platform-identity; platform boot dials tenant-kms-identity. These Services publish not-ready addresses because kube Ready is /ready. */}}
@@ -74,7 +115,7 @@ root so Helm can load files/service-identity-catalog.yaml.
 {{- end -}}
 
 {{- define "edk-enterprise.serviceIdentity.role" -}}
-{{- $role := .role | default .name -}}
+{{- $role := include "edk-enterprise.serviceRoleName" (.role | default .name) -}}
 {{- $catalog := include "edk-enterprise.serviceIdentity.catalogYaml" .root | fromYaml -}}
 {{- $row := index $catalog.roles $role -}}
 {{- if not $row -}}
@@ -84,7 +125,7 @@ root so Helm can load files/service-identity-catalog.yaml.
 {{- end -}}
 
 {{- define "edk-enterprise.serviceIdentity.receiverAudience" -}}
-{{- $role := .role | default .name -}}
+{{- $role := include "edk-enterprise.serviceRoleName" (.role | default .name) -}}
 {{- $row := include "edk-enterprise.serviceIdentity.role" . | fromYaml -}}
 {{- required (printf "service-identity role %q has no receiverAudience" $role) $row.receiverAudience -}}
 {{- end -}}
@@ -95,7 +136,7 @@ root so Helm can load files/service-identity-catalog.yaml.
 {{- end -}}
 
 {{- define "edk-enterprise.serviceIdentity.defaultStsAudience" -}}
-{{- $role := .role | default .name -}}
+{{- $role := include "edk-enterprise.serviceRoleName" (.role | default .name) -}}
 {{- $catalog := include "edk-enterprise.serviceIdentity.catalogYaml" .root | fromYaml -}}
 {{- $row := index $catalog.roles $role -}}
 {{- if not $row -}}
@@ -110,7 +151,7 @@ root so Helm can load files/service-identity-catalog.yaml.
 {{- end -}}
 
 {{- define "edk-enterprise.serviceIdentity.extraStsAudiencesCsv" -}}
-{{- $role := .role | default .name -}}
+{{- $role := include "edk-enterprise.serviceRoleName" (.role | default .name) -}}
 {{- $catalog := include "edk-enterprise.serviceIdentity.catalogYaml" .root | fromYaml -}}
 {{- $row := index $catalog.roles $role -}}
 {{- if not $row -}}
@@ -126,7 +167,14 @@ root so Helm can load files/service-identity-catalog.yaml.
        enabled integrations entry here, such as the business-wallet backend) cannot receive a call from this release,
        so no client may obtain its audience. */ -}}
 {{- $integration := index (default dict $.root.Values.integrations) . -}}
-{{- if or (not $extra.clientId) (hasKey $.root.Values.services .) (and $integration $integration.enabled) -}}
+{{- /* Tenant AS already names its mail receiver independently of how delivery
+       authenticates as an outbound client. Never imply wallet-unit from a
+       disabled services entry when the hosted login has no wallet owner. */ -}}
+{{- $available := or (not $extra.clientId) (hasKey $.root.Values.services .) (and $integration $integration.enabled) (eq . "service-email") (and (eq . "business-wallet-runtime") $.root.Values.integrations.walletRuntime.enabled) -}}
+{{- if and (eq $role "tenant-as") (eq . "wallet-unit") -}}
+{{- $available = or $.root.Values.integrations.walletRuntime.enabled (index $.root.Values.services "wallet-unit").enabled -}}
+{{- end -}}
+{{- if $available -}}
 {{- $audiences = append $audiences (required (printf "service-identity extra STS role %q has no receiverAudience" .) $extra.receiverAudience) -}}
 {{- end -}}
 {{- end -}}
@@ -235,6 +283,10 @@ Requires dict root + role; fails when the integration is enabled without the Ser
 {{/* Match the bootstrap provisioner's exact client IDs. A customer override is
      still a static OAuth client even when it occupies a first-party role. */}}
 {{- define "edk-enterprise.serviceIdentity.skipStatic" -}}
+{{- $roleName := include "edk-enterprise.serviceRoleName" .role -}}
+{{- if eq $roleName "verifier-api" -}}
+true
+{{- else -}}
 {{- $spiffe := default dict .root.Values.spiffe -}}
 {{- $skip := true -}}
 {{- if hasKey $spiffe "skipStaticFirstPartySecrets" -}}
@@ -245,16 +297,22 @@ Requires dict root + role; fails when the integration is enabled without the Ser
 true
 {{- else -}}false{{- end -}}
 {{- end -}}
+{{- end -}}
 
 {{- define "edk-enterprise.serviceIdentity.roleNeedsClientSecret" -}}
+{{- $roleName := include "edk-enterprise.serviceRoleName" .role -}}
 {{- $catalog := include "edk-enterprise.serviceIdentity.catalogYaml" .root | fromYaml -}}
-{{- $row := index $catalog.roles .role -}}
-{{- if eq (include "edk-enterprise.serviceIdentity.skipStatic" .) "true" -}}
+{{- $row := index $catalog.roles $roleName -}}
+{{- if eq $roleName "verifier-api" -}}
+false
+{{- else if eq (include "edk-enterprise.serviceIdentity.skipStatic" .) "true" -}}
 false
 {{- else if and $row $row.clientId -}}
 {{- if eq $row.kind "satellite" -}}
 {{- if eq .role "wallet-onboarding" -}}
 {{- if eq (include "edk-enterprise.walletOnboardingEnabled" .root) "true" }}true{{ else }}false{{ end -}}
+{{- else if and .root.Values.integrations.walletRuntime.enabled (has .role (list "wallet-unit" "wallet-interaction" "business-wallet-runtime" "service-email")) -}}
+true
 {{- else if has .role (list "workflow" "portal" "inbox") -}}
 {{- /* Journey workloads run beside this release, but the platform STS registers their clients. */ -}}
 {{- if (index .root.Values.integrations .role).enabled }}true{{ else }}false{{ end -}}
@@ -316,12 +374,32 @@ app.kubernetes.io/managed-by: {{ .Release.Service }}
 {{- define "edk-enterprise.selectorLabels" -}}
 app.kubernetes.io/name: {{ include "edk-enterprise.name" .root }}
 app.kubernetes.io/instance: {{ .root.Release.Name }}
-app.kubernetes.io/component: {{ .name }}
+app.kubernetes.io/component: {{ include "edk-enterprise.serviceRoleName" .name }}
+{{- end -}}
+
+{{/* Canonical operator origin for AS metadata, validation, CORS and console URLs.
+     Explicit URLs remain available for an external gateway or a local port forward. */}}
+{{- define "edk-enterprise.platformOrigin" -}}
+{{- $domain := include "edk-enterprise.gateway.baseDomain" . -}}
+{{- $expected := printf "https://%s.%s" .Values.gateway.operatorHost $domain -}}
+{{- $origin := default $expected .Values.platform.externalBaseUrl -}}
+{{- with .Values.platform.bootstrap.issuer -}}
+{{- if ne . $origin -}}
+{{- fail "platform.bootstrap.issuer must equal platform.externalBaseUrl or the derived operator origin" -}}
+{{- end -}}
+{{- end -}}
+{{- if and .Values.gateway.enabled (ne $origin $expected) -}}
+{{- fail (printf "platform.externalBaseUrl must match the configured Gateway listener %s" $expected) -}}
+{{- end -}}
+{{- $origin -}}
 {{- end -}}
 
 {{- define "edk-enterprise.gateway.baseDomain" -}}
 {{- $globalBase := required "global.platformBaseDomain is required; set it explicitly for every installation" .Values.global.platformBaseDomain -}}
 {{- $base := .Values.gateway.baseDomain | default $globalBase -}}
+{{- if and .Values.gateway.enabled (ne $base $globalBase) -}}
+{{- fail "gateway.baseDomain must match global.platformBaseDomain for tenant routing" -}}
+{{- end -}}
 {{- $base -}}
 {{- end -}}
 
@@ -335,7 +413,7 @@ webauthn:
   enabled: true
   rp-id: {{ printf "%s.%s" .Values.gateway.operatorHost (include "edk-enterprise.gateway.baseDomain" .) | quote }}
   rp-id-policy: "${env:EDK_PLATFORM_WEBAUTHN_RP_ID_POLICY:exact-host}"
-  allowed-origins: {{ .Values.platform.externalBaseUrl | quote }}
+  allowed-origins: {{ include "edk-enterprise.platformOrigin" $ | quote }}
   attestation-policy: none
   user-verification: required
   allowed-transports: "internal,hybrid"
@@ -629,7 +707,8 @@ Replaces the former catch-all / route so unclassified paths (e.g. /api/kms/v1, /
 
 {{- define "edk-enterprise.roleServiceAccountConfig" -}}
 {{- $roles := default dict .root.Values.serviceAccount.roles -}}
-{{- $cfg := default dict (index $roles .name) -}}
+{{- $roleName := include "edk-enterprise.serviceRoleName" .name -}}
+{{- $cfg := default (default dict (index $roles .name)) (index $roles $roleName) -}}
 {{- toYaml $cfg -}}
 {{- end -}}
 
@@ -652,10 +731,11 @@ false
 {{- if eq .name "platform" -}}
 {{- include "edk-enterprise.platformServiceAccountName" .root -}}
 {{- else -}}
+{{- $roleName := include "edk-enterprise.serviceRoleName" .name -}}
 {{- $cfg := include "edk-enterprise.roleServiceAccountConfig" . | fromYaml -}}
 {{- $create := eq (include "edk-enterprise.roleServiceAccountCreate" .) "true" -}}
 {{- if $create -}}
-{{- default (printf "%s-%s" (include "edk-enterprise.fullname" .root) .name | trunc 63 | trimSuffix "-") $cfg.name -}}
+{{- default (printf "%s-%s" (include "edk-enterprise.fullname" .root) $roleName | trunc 63 | trimSuffix "-") $cfg.name -}}
 {{- else if $cfg.name -}}
 {{- $cfg.name -}}
 {{- else -}}
@@ -805,7 +885,14 @@ may use `latest`, but only with an Always pull policy.
 {{- $cert := trim (toString (default "" $tls.cert)) -}}
 {{- $key := trim (toString (default "" $tls.key)) -}}
 {{- $ca := trim (toString (default "" $tls.clientCa)) -}}
-{{- if or (eq $cert "") (eq $key "") (eq $ca "") -}}
+{{- if $tls.secretPerWorkload -}}
+{{- if ne (include "edk-enterprise.topologyMode" .) "distributed" -}}
+{{- fail "grpc.tls.secretPerWorkload requires topology.mode=distributed" -}}
+{{- end -}}
+{{- if or $cert $key $ca -}}
+{{- fail "grpc.tls.secretPerWorkload manages the inbound and outbound TLS files; remove explicit grpc.tls paths" -}}
+{{- end -}}
+{{- else if or (eq $cert "") (eq $key "") (eq $ca "") -}}
 {{- fail "grpc.authMode=mtls requires grpc.tls.cert, grpc.tls.key, and grpc.tls.clientCa" -}}
 {{- end -}}
 {{- end -}}
@@ -842,15 +929,47 @@ may use `latest`, but only with an Always pull policy.
 {{- end -}}
 {{- $_ := set $seenSas $saName $name -}}
 {{- if not (has $name (list "admin-console" "admin-console-tenant" "federation-console" "federation-console-tenant" "business-wallet")) -}}
-{{- $row := index $catalog.roles $name -}}
+{{- $roleName := include "edk-enterprise.serviceRoleName" $name -}}
+{{- $row := index $catalog.roles $roleName -}}
 {{- if not (and $row $row.spiffeRole) -}}
-{{- fail (printf "SPIFFE requires a spiffeRole entry in files/service-identity-catalog.yaml for enabled workload %q" $name) -}}
+{{- fail (printf "SPIFFE requires a spiffeRole entry in files/service-identity-catalog.yaml for enabled workload %q" $roleName) -}}
 {{- end -}}
 {{- end -}}
 {{- end -}}
 {{- end -}}
 {{- end -}}
 {{- end -}}
+{{- end -}}
+
+{{/* One effective HPA owner for the Deployment, HPA and disruption budget.
+     An inherited opt-in applies only to approved roles. Explicit unsafe requests fail. */}}
+{{- define "edk-enterprise.effectiveHpa" -}}
+{{- $roleName := include "edk-enterprise.serviceRoleName" .name -}}
+{{- $local := default dict .svc.hpa -}}
+{{- $hpa := mergeOverwrite (deepCopy (.root.Values.hpa | default dict)) $local -}}
+{{- $approved := has $roleName (.root.Values.availability.verifiedHaRoles | default list) -}}
+{{- if and $local.enabled (not $approved) -}}
+{{- fail (printf "services.%s.hpa.enabled=true is blocked: role %q is not in availability.verifiedHaRoles" .name $roleName) -}}
+{{- end -}}
+{{- $_ := set $hpa "enabled" (and $approved (default false $hpa.enabled)) -}}
+{{- if $hpa.enabled -}}
+{{- if and (hasKey .svc "replicas") (ne .svc.replicas nil) (ne (int .svc.replicas) 1) -}}
+{{- fail (printf "services.%s.hpa.enabled owns scaling; remove the static replicas override" .name) -}}
+{{- end -}}
+{{- if or (lt (int $hpa.minReplicas) 1) (lt (int $hpa.maxReplicas) (int $hpa.minReplicas)) -}}
+{{- fail (printf "services.%s.hpa requires 1 <= minReplicas <= maxReplicas" .name) -}}
+{{- end -}}
+{{- if not (or $hpa.targetCPUUtilizationPercentage $hpa.targetMemoryUtilizationPercentage) -}}
+{{- fail (printf "services.%s.hpa requires a CPU or memory utilization target" .name) -}}
+{{- end -}}
+{{- $requests := dig "resources" "requests" (dict) .svc | default dict -}}
+{{- range $resource, $key := dict "cpu" "targetCPUUtilizationPercentage" "memory" "targetMemoryUtilizationPercentage" -}}
+{{- if and (get $hpa $key) (or (not (get $requests $resource)) (regexMatch "^0+(\\.0+)?[a-zA-Z]*$" (toString (get $requests $resource)))) -}}
+{{- fail (printf "services.%s.hpa requires a positive resources.requests.%s" $.name $resource) -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
+{{- toYaml $hpa -}}
 {{- end -}}
 
 {{/* Fail closed when an unverified role requests more than 1 replica without explicit HA clearance. */}}
@@ -863,9 +982,24 @@ may use `latest`, but only with an Always pull policy.
 {{- end -}}
 {{- $verifiedHaRoles = $availability.verifiedHaRoles -}}
 {{- end -}}
+{{- range $role := $verifiedHaRoles -}}
+{{- if has $role (list "platform" "tenant-kms" "blob" "wallet-interaction" "monolith") -}}
+{{- fail (printf "availability.verifiedHaRoles cannot include %q: single-writer migrations or private ReadWriteOnce storage require a singleton" $role) -}}
+{{- end -}}
+{{- if and (not (hasKey $.Values.services $role)) (ne $role "verifier-api") -}}
+{{- fail (printf "unknown role %q in availability.verifiedHaRoles" $role) -}}
+{{- end -}}
+{{- end -}}
 {{- if eq (include "edk-enterprise.topologyMode" .) "distributed" -}}
 {{- range $name, $svc := .Values.services -}}
 {{- if $svc.enabled -}}
+{{- if eq $name "verifier" -}}
+{{- range $entry := $svc.env -}}
+{{- if eq $entry.name "VERIFIER_HA_MODE" -}}
+{{- fail "services.verifier.env must not override VERIFIER_HA_MODE; the chart derives concurrent execution from replica and rollout safety" -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
 {{- $replicas := 1 -}}
 {{- if and (hasKey $svc "replicas") (ne $svc.replicas nil) -}}
 {{- $replicas = int $svc.replicas -}}
@@ -873,8 +1007,9 @@ may use `latest`, but only with an Always pull policy.
 {{- if lt $replicas 0 -}}
 {{- fail (printf "services.%s.replicas must be >= 0; got %d" $name $replicas) -}}
 {{- end -}}
-{{- if and (gt $replicas 1) (not (has $name $verifiedHaRoles)) -}}
-{{- fail (printf "services.%s.replicas=%d is blocked: role %q is unverified for multi-replica operation; keep replicas <= 1 or add %q to availability.verifiedHaRoles only after HA verification" $name $replicas $name $name) -}}
+{{- $roleName := include "edk-enterprise.serviceRoleName" $name -}}
+{{- if and (gt $replicas 1) (not (has $roleName $verifiedHaRoles)) -}}
+{{- fail (printf "services.%s.replicas=%d is blocked: role %q is unverified for multi-replica operation; keep replicas <= 1 or add %q to availability.verifiedHaRoles only after HA verification" $name $replicas $roleName $roleName) -}}
 {{- end -}}
 {{- end -}}
 {{- end -}}
@@ -899,8 +1034,9 @@ may use `latest`, but only with an Always pull policy.
 {{- if lt $replicas 0 -}}
 {{- fail (printf "services.%s.replicas must be >= 0; got %d" $name $replicas) -}}
 {{- end -}}
-{{- if and (gt $replicas 1) (not (has $name $verifiedHaRoles)) -}}
-{{- fail (printf "services.%s.replicas=%d is blocked: role %q is unverified for multi-replica operation; keep replicas <= 1 or add %q to availability.verifiedHaRoles only after HA verification" $name $replicas $name $name) -}}
+{{- $roleName := include "edk-enterprise.serviceRoleName" $name -}}
+{{- if and (gt $replicas 1) (not (has $roleName $verifiedHaRoles)) -}}
+{{- fail (printf "services.%s.replicas=%d is blocked: role %q is unverified for multi-replica operation; keep replicas <= 1 or add %q to availability.verifiedHaRoles only after HA verification" $name $replicas $roleName $roleName) -}}
 {{- end -}}
 {{- end -}}
 {{- end -}}
@@ -942,6 +1078,8 @@ Requires dict root + secretName.
 {{- $enabled := false -}}
 {{- if eq $role "wallet-onboarding" -}}
 {{- $enabled = eq (include "edk-enterprise.walletOnboardingEnabled" $root) "true" -}}
+{{- else if and $root.Values.integrations.walletRuntime.enabled (has $role (list "wallet-unit" "wallet-interaction")) -}}
+{{- $enabled = true -}}
 {{- else if has $role (list "workflow" "portal" "inbox") -}}
 {{- /* Journey workloads run beside this release; integrations.<role>.enabled says whether one is there. */ -}}
 {{- $enabled = (index $root.Values.integrations $role).enabled -}}
@@ -951,6 +1089,20 @@ Requires dict root + secretName.
 {{- $_ := set $optional (index $root.Values.serviceIdentity.serviceIds $role) $enabled -}}
 {{- end -}}
 {{- $keys := dict -}}
+{{- if $root.Values.integrations.walletRuntime.enabled -}}
+{{- range $role := list "business-wallet-runtime" "service-email" -}}
+{{- $id := index $root.Values.serviceIdentity.serviceIds $role -}}
+{{- $_ := set $keys $id (printf "%s-assertion.pub.pem" $id) -}}
+{{- end -}}
+{{- end -}}
+{{- /* External journey workloads have role-specific public assertion files only
+       while integrated. Their private signing material stays in their own releases. */ -}}
+{{- range $role := list "workflow" "portal" "inbox" -}}
+{{- if (index $root.Values.integrations $role).enabled -}}
+{{- $id := index $root.Values.serviceIdentity.serviceIds $role -}}
+{{- $_ := set $keys $id (printf "%s-assertion.pub.pem" $id) -}}
+{{- end -}}
+{{- end -}}
 {{- range $workloadId, $key := $root.Values.secretAuthority.keys.assertionPublicKeys -}}
 {{- if or (not (hasKey $optional $workloadId)) (index $optional $workloadId) (hasKey $installed $key) -}}
 {{- $_ := set $keys $workloadId $key -}}
@@ -1018,6 +1170,61 @@ east-west Authorization headers or software-keystore access.
 {{- $service := index $.Values.services $name -}}
 {{- if and $service.enabled (eq (trim (default "" (index $.Values.secretAuthority.existingSecrets $name))) "") -}}
 {{- fail (printf "secretAuthority.existingSecrets.%s is required when services.%s.enabled=true; reference a workload-isolated Secret containing the configured secret-authority coordinates and key files." $name $name) -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
+
+{{/* Fail closed on invalid verifier backend placement (integrated | compact | split). */}}
+{{- define "edk-enterprise.validateVerifierPlacement" -}}
+{{- $placement := include "edk-enterprise.verifierBackendPlacement" . -}}
+{{- $api := default dict .Values.services.verifierApi -}}
+{{- $apiEnabled := default false $api.enabled -}}
+{{- $delegated := default list .Values.services.verifier.delegatedTenants -}}
+{{- if not (has $placement (list "integrated" "compact" "split")) -}}
+{{- fail (printf "services.verifier.backendPlacement must be one of integrated, compact, split; got %q" $placement) -}}
+{{- end -}}
+{{- if and $apiEnabled (ne $placement "split") -}}
+{{- fail (printf "services.verifierApi.enabled=true requires services.verifier.backendPlacement=split; got %q" $placement) -}}
+{{- end -}}
+{{- if and (gt (len $delegated) 0) (ne $placement "split") -}}
+{{- fail (printf "services.verifier.delegatedTenants requires services.verifier.backendPlacement=split; got %q" $placement) -}}
+{{- end -}}
+{{- if or (eq $placement "compact") (eq $placement "split") -}}
+{{- if ne (include "edk-enterprise.topologyMode" .) "distributed" -}}
+{{- fail (printf "services.verifier.backendPlacement=%s requires topology.mode=distributed" $placement) -}}
+{{- end -}}
+{{- if not .Values.services.verifier.enabled -}}
+{{- fail (printf "services.verifier.backendPlacement=%s requires services.verifier.enabled=true" $placement) -}}
+{{- end -}}
+{{- if not (and .Values.spiffe.enabled (eq (include "edk-enterprise.spiffeActive" .) "true")) -}}
+{{- fail (printf "services.verifier.backendPlacement=%s requires spiffe.enabled=true and grpc.authMode=spiffe" $placement) -}}
+{{- end -}}
+{{- end -}}
+{{- if eq $placement "split" -}}
+{{- if not $apiEnabled -}}
+{{- fail "services.verifier.backendPlacement=split requires services.verifierApi.enabled=true" -}}
+{{- end -}}
+{{- if not .Values.grpc.enabled -}}
+{{- fail "services.verifier.backendPlacement=split requires grpc.enabled=true" -}}
+{{- end -}}
+{{- if default false $api.grpcEnabled -}}
+{{- fail "services.verifierApi.grpcEnabled must be false; verifier-api is a REST-only adapter" -}}
+{{- end -}}
+{{- if not (kindIs "slice" $delegated) -}}
+{{- fail "services.verifier.delegatedTenants must be a list of customer tenant UUIDs" -}}
+{{- end -}}
+{{- if eq (len $delegated) 0 -}}
+{{- fail "services.verifier.backendPlacement=split requires a non-empty services.verifier.delegatedTenants list of customer tenant UUIDs" -}}
+{{- end -}}
+{{- if ne (len $delegated) (len (uniq $delegated)) -}}
+{{- fail "services.verifier.delegatedTenants must not contain duplicate tenant IDs" -}}
+{{- end -}}
+{{- range $tenantId := $delegated -}}
+{{- $tid := trim (toString $tenantId) -}}
+{{- $lower := lower $tid -}}
+{{- if or (eq $tid "") (contains "*" $tid) (eq $lower "platform") (eq $lower "default") (not (regexMatch "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$" $tid)) -}}
+{{- fail (printf "services.verifier.delegatedTenants entry %q is invalid: must be an explicit customer tenant UUID (wildcards, platform, and default are forbidden)" $tid) -}}
+{{- end -}}
 {{- end -}}
 {{- end -}}
 {{- end -}}
@@ -1264,7 +1471,7 @@ operations of the EDK product only; with a wallet workload enabled the services 
 documents, as the image carries them.
 */}}
 {{- define "edk-enterprise.openapiPublishedProductConfig" -}}
-{{- if or (index .Values.services "wallet-unit").enabled (index .Values.services "wallet-interaction").enabled (index .Values.services "wallet-onboarding").enabled (index .Values.services "business-wallet").enabled -}}
+{{- if or .Values.integrations.walletRuntime.enabled (index .Values.services "wallet-unit").enabled (index .Values.services "wallet-interaction").enabled (index .Values.services "wallet-onboarding").enabled (index .Values.services "business-wallet").enabled -}}
 # A wallet workload is enabled: this service publishes the complete OpenAPI documents.
 {{- else -}}
 # No wallet workload is enabled: this service publishes the OpenAPI operations of the EDK product only.

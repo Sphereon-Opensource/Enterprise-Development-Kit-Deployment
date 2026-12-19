@@ -1,0 +1,16 @@
+# Opt-in compact verifier backend placement overlay.
+# Keeps a single verifier workload with VERIFIER_BACKEND_PLACEMENT=compact and
+# EDK_TRUST_TENANT_REGISTRY_ISSUERS=true. Requires topology.mode=distributed
+# and SPIFFE workload identity (grpc.authMode=spiffe, spiffe.enabled=true).
+# Apply after your customer site values file.
+grpc:
+  authMode: spiffe
+spiffe:
+  enabled: true
+  trustDomain: example.org
+services:
+  verifier:
+    backendPlacement: compact
+    delegatedTenants: []
+  verifierApi:
+    enabled: false

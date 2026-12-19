@@ -26,7 +26,7 @@ services:
           - __EDGE_ALIAS__
 
   enterprise-platform:
-    # The base file exposes direct workload ports for local diagnostics.
+    # Reset any direct workload ports added by earlier diagnostic overlays.
     # Shared-edge mode must make the public gateway the only workload ingress.
     ports: !reset []
     environment:

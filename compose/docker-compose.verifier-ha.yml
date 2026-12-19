@@ -1,0 +1,17 @@
+# Opt in only after release-specific HA acceptance. Activate first at one
+# verifier, then use --scale enterprise-verifier=N. Keep the same digest.
+services:
+  enterprise-issuer:
+    image: &credentials-image nexus.sphereon.com/edk-docker/edk-credentials@${EDK_CREDENTIALS_IMAGE_DIGEST:?Set the approved HA credentials digest including sha256}
+  enterprise-verifier:
+    image: *credentials-image
+    environment:
+      VERIFIER_HA_MODE: "true"
+    restart: unless-stopped
+    stop_grace_period: 60s
+    healthcheck:
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/8080 && printf 'GET /ready HTTP/1.0\\r\\n\\r\\n' >&3 && head -n1 <&3 | grep -q ' 200 '"]
+      start_period: 60s
+      interval: 5s
+      timeout: 5s
+      retries: 12

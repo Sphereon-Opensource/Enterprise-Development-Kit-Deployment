@@ -34,6 +34,11 @@ server:
     # Receivers this service mints workload tokens for: tenant KMS (key commands), the tenant authorization
     # server (invitation commands) and the issuer (verification invitation jobs).
     allowed-audiences: enterprise-tenant-kms,enterprise-tenant-as,enterprise-issuer
+# Resolve hosted tenant did:web documents without a public DNS hairpin.
+# The DID service is separate from the private tenant KMS.
+east-west:
+  tenant-did:
+    base-url: http://enterprise-did:8080
 applications:
   admin-console:
     public-base-path: ${env:EDK_ADMIN_CONSOLE_PUBLIC_BASE_PATH:/admin-console}
@@ -91,8 +96,7 @@ security:
       # The invitation owner calls the invitation-handler hooks.
       "[service-tenant-as]": tenant-as-service
       "[service-portal]": portal-service
-      # This platform acts as kms-service.
-      "[service-platform]": kms-service
+      "[service-platform]": platform-service
 transport:
   grpc:
     # The inbound gRPC listener is switched by the GRPC_ENABLED environment variable of the service, not by this key.
@@ -228,7 +232,6 @@ config:
   providers:
     platform-config-remote:
       enabled: true
-      bootstrap-required-keyspaces: oauth2.servers,crypto.kms.roles,oid4vp
     tenant-config-db:
       enabled: false
 license:
@@ -327,6 +330,10 @@ kv:
   stores:
     oid4vp:
       authorization_session:
+        type: KvStoreConfig
+        backendId: database
+        scopeBinding: TENANT
+      response_code:
         type: KvStoreConfig
         backendId: database
         scopeBinding: TENANT

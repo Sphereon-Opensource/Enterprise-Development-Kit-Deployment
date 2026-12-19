@@ -1,8 +1,8 @@
 # Owned diagnostic helpers on Windows
 
 These opt-in helpers prepare an independently owned diagnostic customer
-environment. Normal customer provisioning and key-window rotation keep their
-existing defaults. They do not start containers, create gateway routes, produce
+environment. All key generators require a fresh destination for each window.
+These helpers do not start containers, create gateway routes, produce
 release evidence, or establish runtime readiness.
 
 ## Fresh external authority assets
