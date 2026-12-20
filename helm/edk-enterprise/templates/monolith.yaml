@@ -52,6 +52,12 @@ data:
           activeKeyId: {{ .Values.federationSessionEncryption.activeKeyId | quote }}
           keys:
             {{ .Values.federationSessionEncryption.activeKeyId | quote }}: ${env:FEDERATION_SESSION_ENCRYPTION_KEY}
+            {{- if .Values.scimQuarantineEncryption.existingSecret }}
+            # SCIM quarantine payloads use their own key id, never the active key.
+            scim:
+              quarantine:
+                v1: ${env:SCIM_QUARANTINE_ENCRYPTION_KEY:}
+            {{- end }}
     # Trust and identity services are co-located in the monolith. Read anchor
     # identifiers from the durable tenant PostgreSQL repository so the stored
     # protection envelope remains authoritative during matching.
@@ -61,6 +67,9 @@ data:
     # Supply the same durable owner-bootstrap contract as the distributed
     # platform process. The monolith overlay replaces the packaged container
     # config, so omitting these fields silently deferred owner provisioning.
+    platform:
+      operator:
+        require-tenant-switch-reason: {{ .Values.platform.requireTenantSwitchReason | quote }}
     application:
       tenant:
         id: "platform"
@@ -251,6 +260,10 @@ spec:
             - name: FEDERATION_SESSION_ENCRYPTION_KEY
               valueFrom: { secretKeyRef: { name: {{ .Values.federationSessionEncryption.existingSecret | quote }}, key: {{ .Values.federationSessionEncryption.key | quote }} } }
             {{- end }}
+            {{- if .Values.scimQuarantineEncryption.existingSecret }}
+            - name: SCIM_QUARANTINE_ENCRYPTION_KEY
+              valueFrom: { secretKeyRef: { name: {{ .Values.scimQuarantineEncryption.existingSecret | quote }}, key: {{ .Values.scimQuarantineEncryption.key | quote }}, optional: true } }
+            {{- end }}
             - name: APP_PROFILE
               value: container
             - name: SPHEREON_LOG_LEVEL
@@ -358,6 +371,9 @@ spec:
               value: {{ .Values.license.commandEnforcement.missingDescriptorMode | quote }}
             - name: AUTHORIZATION_SERVER_MIGRATION_RESUME_FAILED
               value: {{ .Values.platform.authorizationServerMigrationResumeFailed | quote }}
+            {{- with (include "edk-enterprise.resourceAuthorizationEnv" .) }}
+{{ . | indent 12 }}
+            {{- end }}
             {{- with .Values.monolith.env }}
             {{- toYaml . | nindent 12 }}
             {{- end }}
@@ -500,6 +516,8 @@ spec:
               value: {{ printf "http://%s:%v" $name $.Values.monolith.restPort | quote }}
             - name: ADMIN_CONSOLE_THEME_BASE_URL
               value: {{ printf "http://%s:%v" $name $.Values.monolith.restPort | quote }}
+            - name: ADMIN_CONSOLE_USER_MANAGER_BASE_URL
+              value: {{ printf "http://%s:%v" $name $.Values.monolith.restPort | quote }}
             - name: ADMIN_CONSOLE_TENANT_KMS_BASE_URL
               value: {{ printf "http://%s:%v" $name $.Values.monolith.restPort | quote }}
             - name: ADMIN_CONSOLE_TENANT_DID_BASE_URL
@@ -515,6 +533,8 @@ spec:
             - name: ADMIN_CONSOLE_VERIFIER_BASE_URL
               value: {{ printf "http://%s:%v" $name $.Values.monolith.restPort | quote }}
             - name: ADMIN_CONSOLE_THEME_AUDIENCE
+              value: {{ include "edk-enterprise.serviceAudience" (dict "root" $ "name" "blob") | quote }}
+            - name: ADMIN_CONSOLE_USER_MANAGER_AUDIENCE
               value: {{ include "edk-enterprise.serviceAudience" (dict "root" $ "name" "blob") | quote }}
             - name: NEXT_PUBLIC_THEME_AUDIENCE
               value: {{ include "edk-enterprise.serviceAudience" (dict "root" $ "name" "blob") | quote }}

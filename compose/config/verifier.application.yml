@@ -110,6 +110,7 @@ transport:
   routing:
     configScope: APP
     modules:
+      # The verifier resolves no external logins, so it routes no identity lookup to the tenant authorization server.
       # The semantic model runs in the platform: connector fields resolve their model elements there
       # (model.element.resolve), SEMANTIC_MODEL_ELEMENT attachments get the elements an exchange uses
       # (model.element.scope) and presented claims get their coordinates (model.element.claim-coordinates).

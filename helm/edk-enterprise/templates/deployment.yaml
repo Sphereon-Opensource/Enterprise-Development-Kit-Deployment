@@ -515,7 +515,9 @@ spec:
               value: {{ include "edk-enterprise.platformOrigin" $ | quote }}
             {{- include "edk-enterprise.emailEnv" $ | nindent 12 }}
             {{- end }}
-            {{- if eq $name "tenant-as" }}
+            {{- if or (eq $name "tenant-as") (eq $name "issuer") }}
+            # Sign-in (tenant-as) and the hosted identity verification pages (tenant-as, issuer) take tenant and
+            # application branding from the public theme endpoints.
             - name: THEME_CLIENT_BASE_URL
               value: {{ printf "http://%s:%v" (include "edk-enterprise.serviceName" (dict "root" $ "name" "blob")) (index $.Values.services "blob").restPort | quote }}
             {{- end }}
@@ -636,6 +638,15 @@ spec:
                 secretKeyRef:
                   name: {{ $.Values.federationSessionEncryption.existingSecret }}
                   key: {{ $.Values.federationSessionEncryption.key }}
+            {{- end }}
+            {{- if and (or (eq $name "platform") (eq $name "tenant-as")) $.Values.scimQuarantineEncryption.existingSecret }}
+            - name: SCIM_QUARANTINE_ENCRYPTION_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $.Values.scimQuarantineEncryption.existingSecret }}
+                  key: {{ $.Values.scimQuarantineEncryption.key }}
+                  # Optional at start-up; quarantine refuses until it is set.
+                  optional: true
             {{- end }}
             {{- /* Public URLs the satellites self-fetch JWKS from and the platform/tenant
                    AS stamp as token issuers. The platform host and tenant-AS host derive
@@ -1076,6 +1087,9 @@ spec:
             - name: SERVER_REST_AUTH_TRUST_TENANT_REGISTRY_ISSUERS
               value: "true"
             {{- end }}
+            {{- with (include "edk-enterprise.resourceAuthorizationEnv" $) }}
+{{ . | indent 12 }}
+            {{- end }}
             {{- end }}
             {{- if $isAdminConsole }}
             - name: ADMIN_CONSOLE_MODE
@@ -1145,6 +1159,8 @@ spec:
               {{- end }}
             - name: ADMIN_CONSOLE_THEME_BASE_URL
               value: {{ printf "http://%s:%v" (include "edk-enterprise.serviceName" (dict "root" $ "name" "blob")) (index $.Values.services "blob").restPort | quote }}
+            - name: ADMIN_CONSOLE_USER_MANAGER_BASE_URL
+              value: {{ printf "http://%s:%v" (include "edk-enterprise.serviceName" (dict "root" $ "name" "blob")) (index $.Values.services "blob").restPort | quote }}
             - name: ADMIN_CONSOLE_TENANT_KMS_BASE_URL
               value: {{ printf "http://%s:%v" (include "edk-enterprise.serviceName" (dict "root" $ "name" "tenant-kms")) (index $.Values.services "tenant-kms").restPort | quote }}
             - name: ADMIN_CONSOLE_TENANT_DID_BASE_URL
@@ -1184,6 +1200,8 @@ spec:
               value: {{ include "edk-enterprise.serviceAudience" (dict "root" $ "name" "platform") | quote }}
               {{- end }}
             - name: ADMIN_CONSOLE_THEME_AUDIENCE
+              value: {{ include "edk-enterprise.serviceAudience" (dict "root" $ "name" "blob") | quote }}
+            - name: ADMIN_CONSOLE_USER_MANAGER_AUDIENCE
               value: {{ include "edk-enterprise.serviceAudience" (dict "root" $ "name" "blob") | quote }}
             - name: NEXT_PUBLIC_THEME_AUDIENCE
               value: {{ include "edk-enterprise.serviceAudience" (dict "root" $ "name" "blob") | quote }}

@@ -58,7 +58,6 @@ roles:
     defaultStsAudience: platform
     extraStsAudiences:
       - tenant-kms
-      - tenant-as
       - did
     grpcReceiver: true
     peersIn:
@@ -223,6 +222,8 @@ roles:
       - did
       - tenant-as
       - business-wallet-runtime
+      - wallet-unit
+      - wallet-interaction
     grpcReceiver: true
     peersIn:
       - portal
@@ -237,6 +238,7 @@ roles:
       - tenant-as
       - did
       - platform
+      - wallet-unit
       - wallet-interaction
       - business-wallet-runtime
   # Opt-in REST adapter. Metadata alone creates no receiver, peer admission or STS grant.
@@ -295,6 +297,7 @@ roles:
     defaultStsAudience: platform
     extraStsAudiences:
       - blob
+      - tenant-kms
       - tenant-as
     grpcReceiver: true
     peersIn:
@@ -324,6 +327,7 @@ roles:
       - tenant-as
     grpcReceiver: true
     peersIn:
+      - issuer
       - wallet-interaction
       - wallet-onboarding
       - business-wallet-runtime

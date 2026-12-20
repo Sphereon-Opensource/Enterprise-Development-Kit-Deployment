@@ -51,6 +51,7 @@ existing credentials, add one assignment per name before running it.
 | Tenant workload STS clients | `EDK_INTERNAL_CLIENT_SECRET_TENANT_KMS`, `EDK_INTERNAL_CLIENT_SECRET_TENANT_AS`, `EDK_INTERNAL_CLIENT_SECRET_DID`, `EDK_INTERNAL_CLIENT_SECRET_BLOB`, `EDK_INTERNAL_CLIENT_SECRET_ISSUER`, `EDK_INTERNAL_CLIENT_SECRET_VERIFIER` |
 | Admin console | `EDK_ADMIN_CONSOLE_WORKLOAD_CLIENT_SECRET` |
 | Issuer pipeline | `EDK_PIPELINE_MASTER_KEK`, `EDK_PIPELINE_BLIND_INDEX_KEY` |
+| SCIM quarantine | `EDK_SCIM_QUARANTINE_ENCRYPTION_KEY` (independent 32-byte standard base64 key) |
 | Federation sessions and database | `EDK_FEDERATION_SESSION_ENCRYPTION_KEY`, `EDK_OIDFED_DB_PASSWORD`, `EDK_OIDFED_RUNTIME_DB_PASSWORD` |
 
 The four additional coordinates in `window.env` are

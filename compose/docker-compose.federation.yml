@@ -75,6 +75,8 @@ services:
       # The static tenant-as.application.yml still interpolates the issuer secret.
       EDK_INTERNAL_CLIENT_SECRET_ISSUER: ${EDK_INTERNAL_CLIENT_SECRET_ISSUER:?Run scripts/generate-compose-secrets.mjs}
       FEDERATION_SESSION_ENCRYPTION_KEY: ${EDK_FEDERATION_SESSION_ENCRYPTION_KEY:?Run scripts/generate-compose-secrets.mjs}
+      # As in the base file: optional at start-up; quarantine refuses until it is set.
+      SCIM_QUARANTINE_ENCRYPTION_KEY: ${EDK_SCIM_QUARANTINE_ENCRYPTION_KEY:-}
       SERVER_REST_AUTH_TRUST_TENANT_REGISTRY_ISSUERS: "true"
       # For local evaluation only, merge the local CA overlay after this override.
       OIDF_DATASOURCE_URL: jdbc:postgresql://tenant-postgres:5432/oidfed

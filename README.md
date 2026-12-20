@@ -467,7 +467,8 @@ kubectl -n edk create secret generic edk-runtime-secrets \
   --from-literal=trust-domain-service-client-secret='<independent-random-secret>' \
   --from-literal=as-signing-service-client-secret='<independent-random-secret>' \
   --from-literal=admin-console-portal-bff-secret='<independent-random-secret>' \
-  --from-literal=keystore-password='<independent-random-password>'
+  --from-literal=keystore-password='<independent-random-password>' \
+  --from-literal=scim-quarantine-encryption-key='<32-byte-standard-base64-value>'
 
 kubectl -n edk create secret generic edk-issuer-pipeline-secrets \
   --from-literal=master-kek='<32-byte-base64url-value>' \
@@ -476,6 +477,18 @@ kubectl -n edk create secret generic edk-issuer-pipeline-secrets \
 kubectl -n edk create secret generic edk-federation-session \
   --from-literal=federation-session-encryption-key='<32-byte-standard-base64-value>'
 ```
+
+`scim-quarantine-encryption-key` is the key for SCIM quarantine: failed
+directory writes the platform keeps, encrypted, so an administrator can retry or
+discard them. They are always encrypted under key id `scim.quarantine.v1`, never
+under the federation session key or any active key, and there is no fallback.
+The key is optional at start-up; quarantine refuses until it is set. Without it
+SCIM provisioning still runs, but a failed write is not kept and the platform
+reports `SCIM_ENCRYPTION_KEY_MISSING`. `scripts/upgrade-helm.sh` generates it in
+`edk-runtime-secrets` when it is missing and never rotates an existing value.
+For Docker Compose, `scripts/generate-compose-secrets.mjs` fills
+`EDK_SCIM_QUARANTINE_ENCRYPTION_KEY` in `compose/.env`; Compose starts without
+it.
 
 The wallet-unit and wallet-interaction workloads are disabled by default and
 need no keys. When you enable them, add
@@ -666,6 +679,14 @@ and are optional validation tools. See
   unchanged. It also names any value copied from an earlier published
   template, such as the former example issuer pipeline keys; rotate those in a
   planned maintenance window.
+- For external identity resolution in a distributed deployment, Compose adds
+  `EDK_INTERNAL_CLIENT_SECRET_PLATFORM` for `platform-service`. Helm uses the
+  `platform-service-client-secret` key of the configured workload Secret. Provision
+  the tenant-bound Platform client and verify its `enterprise-tenant-as` audience
+  on every retained tenant before enabling resource authorization. For a lookup,
+  the identity owner accepts the product workload client IDs `platform-service`,
+  `workflow-service`, `portal-service`, `data-service`, and the service-data Compose/Helm identity `blob-service` or their matching
+  `:<tenant>` variants. Renamed client IDs require identity-owner support.
 - Use the Compose or Helm wrapper so known release transitions run in order.
   Upgrade an RC4 Compose installation directly to 0.25.0, not through RC5; see
   [Upgrading a Docker Compose installation to 0.25.0](docs/upgrade-0.25.0.md).

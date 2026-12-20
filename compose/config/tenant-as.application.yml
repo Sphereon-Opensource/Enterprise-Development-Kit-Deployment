@@ -19,7 +19,7 @@ server:
       # transport is
       # intentionally protected: tenant resolution validates the platform-issued
       # bearer and uses its tenant_id claim before the tenant's public host is active.
-      anonymous-path-prefixes: /authorize,/login,/logout,/token,/par,/.well-known,/internal/preauth,/internal/jwks,/introspect,/account-action,/api/account-actions,/as,/federation_registration
+      anonymous-path-prefixes: /authorize,/login,/logout,/token,/par,/.well-known,/internal/preauth,/internal/jwks,/introspect,/account-action,/api/account-actions,/idv,/as,/federation_registration
       # Trust anchor for the platform AS. The internal east-west surfaces validate a short-lived,
       # platform-issued bearer bound to this tenant (per-tenant audience), so they need the platform
       # issuer and JWKS, the same anchor the tenant runtime services trust.
@@ -80,6 +80,10 @@ security:
   "commands.default-required-aal": "aal1"
   workload-trust-policy:
     trusted_service_ids:
+      - service-platform
+      - service-blob
+      - service-workflow
+      - service-portal
       - service-crypto
       - service-data
       - service-oid4vci
@@ -89,6 +93,10 @@ security:
       # The platform's per-tenant signing workload keeps its workload identity here.
       - as-signing-service
     service_client_bindings:
+      "[service-platform]": platform-service
+      "[service-blob]": blob-service
+      "[service-workflow]": workflow-service
+      "[service-portal]": portal-service
       "[service-crypto]": kms-service
       "[service-data]": did-service
       "[service-oid4vci]": issuer-service
@@ -101,10 +109,26 @@ transport:
   # What this service answers on its internal gRPC transport; every other command is refused there. It owns the
   # invitations of every tenant except the platform tenant, and the issuer and verifier call invitation.service.*
   # here. The REST surface and in-process dispatch are not affected.
-  served-commands: "invitation.service.*"
+  served-commands: "identity.directory.resolve-external-login,invitation.service.*"
+  caller-command-restrictions: >-
+    [{"callerId":"blob-service","tenantScoped":true,"allowedCommands":["identity.directory.resolve-external-login"]},
+    {"callerId":"portal-service","tenantScoped":true,"allowedCommands":["identity.directory.resolve-external-login"]},
+    {"callerId":"workflow-service","tenantScoped":true,"allowedCommands":["identity.directory.resolve-external-login"]}]
   routing:
     configScope: APP
     modules:
+      # Only the platform may resolve the tenant's licensed worker for the AS mint.
+      workflow:
+        services:
+          worker:
+            commands:
+              "[workflow.worker.resolve]":
+                target: SERVER
+                transport: GRPC
+                endpoint: grpc://enterprise-platform:9090
+                serviceTokenAudience: enterprise-platform
+                preferServiceTokenOverSessionBearer: true
+                timeoutMs: 15000
       # Hooks of invitation actions whose handler lives in another service: invitation-handler.<action>.<hook>. The
       # resolver takes the module from the first id segment and the service from the second, so one entry per action
       # covers its hooks. The call exchanges a tenant token for the hosting service's own audience.
@@ -397,6 +421,12 @@ app:
         federation:
           session:
             v1: ${env:FEDERATION_SESSION_ENCRYPTION_KEY}
+        # SCIM quarantine payloads (failed directory writes kept for an administrator to
+        # retry) use their own key id and never the active key above. Without it, failed
+        # writes are not kept and the error names this setting.
+        scim:
+          quarantine:
+            v1: ${env:SCIM_QUARANTINE_ENCRYPTION_KEY:}
   deployment-mode: ${env:EDK_DEPLOYMENT_MODE:prod}
 auth:
   login:

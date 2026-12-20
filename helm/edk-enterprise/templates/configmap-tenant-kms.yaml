@@ -44,6 +44,7 @@ data:
         {{- end }}
         tenant-bound-client-id: true
         audience: {{ include "edk-enterprise.serviceAudience" (dict "root" . "name" "platform") | quote }}
+        allowed-audiences: {{ include "edk-enterprise.serviceIdentity.extraStsAudiencesCsv" (dict "root" . "role" "tenant-kms") | quote }}
     # Workload identities the tenant KMS trusts on east-west command-transport
     # calls, each bound to the client id of the service token the caller presents.
     # Tenant and principal claims are taken only from the validated workload JWT.
@@ -60,6 +61,9 @@ data:
           - {{ index .Values.serviceIdentity.serviceIds "tenant-kms" | quote }}
           {{- if (index .Values.services "did").enabled }}
           - {{ index .Values.serviceIdentity.serviceIds "did" | quote }}
+          {{- end }}
+          {{- if (index .Values.services "blob").enabled }}
+          - {{ index .Values.serviceIdentity.serviceIds "blob" | quote }}
           {{- end }}
           {{- if (index .Values.services "issuer").enabled }}
           - {{ index .Values.serviceIdentity.serviceIds "issuer" | quote }}
@@ -87,6 +91,9 @@ data:
           {{- if (index .Values.services "did").enabled }}
           "[{{ index .Values.serviceIdentity.serviceIds "did" }}]": {{ index .Values.serviceIdentity.clientIds "did" | quote }}
           {{- end }}
+          {{- if (index .Values.services "blob").enabled }}
+          "[{{ index .Values.serviceIdentity.serviceIds "blob" }}]": {{ index .Values.serviceIdentity.clientIds "blob" | quote }}
+          {{- end }}
           {{- if (index .Values.services "issuer").enabled }}
           "[{{ index .Values.serviceIdentity.serviceIds "issuer" }}]": {{ index .Values.serviceIdentity.clientIds "issuer" | quote }}
           {{- end }}
@@ -109,6 +116,20 @@ data:
         # available before tenant/principal configuration has loaded.
         configScope: APP
         modules:
+          {{- if (index .Values.services "did").enabled }}
+          # Check pending DID signing selections against the tenant assertion registry.
+          "[did-manager]":
+            serviceTokenAudience: {{ include "edk-enterprise.serviceAudience" (dict "root" . "name" "did") | quote }}
+            preferServiceTokenOverSessionBearer: true
+            services:
+              "[verification-methods]":
+                commands:
+                  "[did-manager.verification-methods.resolve-assertion-key]":
+                    target: SERVER
+                    transport: HTTP
+                    endpoint: {{ printf "http://%s:%v" (include "edk-enterprise.serviceName" (dict "root" . "name" "did")) ((index .Values.services "did").restPort) | quote }}
+                    timeoutMs: 10000
+          {{- end }}
           # Tenant-KMS is the only caller of the platform identity Service.
           # Identity-ready is /health/identity (gRPC + token/JWKS), not /ready.
           platform:

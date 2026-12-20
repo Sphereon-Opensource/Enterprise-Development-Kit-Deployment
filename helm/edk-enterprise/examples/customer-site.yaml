@@ -31,6 +31,8 @@ portalBff:
   existingSecret: *runtime
 issuerPipeline:
   existingSecret: edk-issuer-pipeline-secrets
+scimQuarantineEncryption:
+  existingSecret: *runtime
 federationSessionEncryption:
   existingSecret: edk-federation-session
 secretAuthority:
