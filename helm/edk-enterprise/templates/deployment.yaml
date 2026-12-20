@@ -103,6 +103,8 @@ spec:
           minDomains: 2
           topologyKey: kubernetes.io/hostname
           whenUnsatisfiable: DoNotSchedule
+          nodeTaintsPolicy: Honor
+          nodeAffinityPolicy: Honor
           labelSelector:
             matchLabels:
               {{- include "edk-enterprise.selectorLabels" (dict "root" $ "name" $name) | nindent 14 }}

@@ -104,6 +104,16 @@ spec:
           port: private-sts
         {{- end }}
     {{- end }}
+    {{- if and (eq (include "edk-enterprise.spiffeActive" $) "true") (eq $name "platform") }}
+    # Platform calls its own private SPIFFE STS Service (port 9443) to mint east-west bearer tokens for peer calls.
+    - from:
+        - podSelector:
+            matchLabels:
+              {{- include "edk-enterprise.selectorLabels" (dict "root" $ "name" "platform") | nindent 14 }}
+      ports:
+        - protocol: TCP
+          port: private-sts
+    {{- end }}
     {{- if and $verifierSplit (eq $name "verifier") }}
     # Split verifier placement admits verifier-api strictly on the gRPC command port.
     - from:
@@ -270,6 +280,16 @@ spec:
           port: grpc
         {{- end }}
     {{- end }}
+    {{- end }}
+    {{- if and (eq (include "edk-enterprise.spiffeActive" $) "true") (eq $name "platform") }}
+    # Platform calls its own private SPIFFE STS Service (port 9443) to mint east-west bearer tokens for peer calls.
+    - to:
+        - podSelector:
+            matchLabels:
+              {{- include "edk-enterprise.selectorLabels" (dict "root" $ "name" "platform") | nindent 14 }}
+      ports:
+        - protocol: TCP
+          port: private-sts
     {{- end }}
     {{- if and $isVerifierApi (index $.Values.services "tenant-as").enabled }}
     # Fetch tenant JWKS from tenant-AS over HTTP REST only (no gRPC).
