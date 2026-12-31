@@ -1155,6 +1155,69 @@ authz:
         - oidfed.trust-marks.issue
         - oidfed.trust-marks.list
         - oidfed.trust-marks.revoke
+        # The settings of a tenant: sign-in servers, their clients, email accounts and service lifecycle (VDX-743).
+        - email.rest-account.create
+        - email.rest-account.delete
+        - email.rest-account.get
+        - email.rest-account.list
+        - email.rest-account.routing-get
+        - email.rest-account.routing-put
+        - email.rest-account.test-send
+        - email.rest-account.update
+        - oauth2.rest-credential.add
+        - oauth2.rest-credential.list
+        - oauth2.rest-credential.remove
+        - oauth2.rest-server.create
+        - oauth2.rest-server.delete
+        - oauth2.rest-server.get
+        - oauth2.rest-server.move
+        - oauth2.rest-server.update
+        - rest.authorization-server-migrations.accept-source-change
+        - rest.authorization-server-migrations.get
+        - rest.authorization-server-migrations.list
+        - rest.authorization-server-migrations.resume
+        - rest.authorization-server.activate
+        - rest.authorization-server.clients-create
+        - rest.authorization-server.clients-delete
+        - rest.authorization-server.clients-get
+        - rest.authorization-server.clients-list
+        - rest.authorization-server.clients-move
+        - rest.authorization-server.clients-replace
+        - rest.authorization-server.clients-update
+        - rest.authorization-server.decommission
+        - rest.authorization-server.discovery-refresh
+        - rest.authorization-server.federation-create
+        - rest.authorization-server.federation-delete
+        - rest.authorization-server.federation-disable
+        - rest.authorization-server.federation-enable
+        - rest.authorization-server.federation-get
+        - rest.authorization-server.federation-list
+        - rest.authorization-server.federation-reorder
+        - rest.authorization-server.federation-update
+        - rest.authorization-server.federation-validate
+        - rest.authorization-server.portal-client-connect
+        - rest.authorization-server.signing-default-reconcile
+        - rest.authorization-server.signing-get
+        - rest.authorization-server.signing-key-add
+        - rest.authorization-server.signing-key-retire
+        - rest.authorization-server.signing-keys-list
+        - rest.authorization-server.signing-replace
+        - rest.authorization-server.suspend
+        - rest.authorization-server.validate
+        - services.rest-deployment.add
+        - services.rest-deployment.list
+        - services.rest-deployment.update-status
+        - services.rest-endpoint.add
+        - services.rest-endpoint.list
+        - services.rest-endpoint.remove
+        - services.rest-instance.delete
+        - services.rest-instance.get
+        - services.rest-instance.list
+        - services.rest-lifecycle.decommission
+        - services.rest-lifecycle.deploy
+        - services.rest-lifecycle.discover
+        - services.rest-lifecycle.resume
+        - services.rest-lifecycle.suspend
     engines:
       federation-publication-opa:
         type: opa
@@ -1537,6 +1600,131 @@ authz:
           - pattern: oidfed.trust-marks.list
             any-of: [tenant-admin, platform-admin]
           - pattern: oidfed.trust-marks.revoke
+            any-of: [tenant-admin, platform-admin]
+          # The settings of a tenant (VDX-743).
+          - pattern: email.rest-account.create
+            any-of: [tenant-admin, platform-admin]
+          - pattern: email.rest-account.delete
+            any-of: [tenant-admin, platform-admin]
+          - pattern: email.rest-account.get
+            any-of: [tenant-admin, platform-admin]
+          - pattern: email.rest-account.list
+            any-of: [tenant-admin, platform-admin]
+          - pattern: email.rest-account.routing-get
+            any-of: [tenant-admin, platform-admin]
+          - pattern: email.rest-account.routing-put
+            any-of: [tenant-admin, platform-admin]
+          - pattern: email.rest-account.test-send
+            any-of: [tenant-admin, platform-admin]
+          - pattern: email.rest-account.update
+            any-of: [tenant-admin, platform-admin]
+          - pattern: oauth2.rest-credential.add
+            any-of: [tenant-admin, platform-admin]
+          - pattern: oauth2.rest-credential.list
+            any-of: [tenant-admin, platform-admin]
+          - pattern: oauth2.rest-credential.remove
+            any-of: [tenant-admin, platform-admin]
+          - pattern: oauth2.rest-server.create
+            any-of: [tenant-admin, platform-admin]
+          - pattern: oauth2.rest-server.delete
+            any-of: [tenant-admin, platform-admin]
+          - pattern: oauth2.rest-server.get
+            any-of: [tenant-admin, platform-admin]
+          - pattern: oauth2.rest-server.move
+            any-of: [tenant-admin, platform-admin]
+          - pattern: oauth2.rest-server.update
+            any-of: [tenant-admin, platform-admin]
+          - pattern: rest.authorization-server-migrations.accept-source-change
+            any-of: [tenant-admin, platform-admin]
+          - pattern: rest.authorization-server-migrations.get
+            any-of: [tenant-admin, platform-admin]
+          - pattern: rest.authorization-server-migrations.list
+            any-of: [tenant-admin, platform-admin]
+          - pattern: rest.authorization-server-migrations.resume
+            any-of: [tenant-admin, platform-admin]
+          - pattern: rest.authorization-server.activate
+            any-of: [tenant-admin, platform-admin]
+          - pattern: rest.authorization-server.clients-create
+            any-of: [tenant-admin, platform-admin]
+          - pattern: rest.authorization-server.clients-delete
+            any-of: [tenant-admin, platform-admin]
+          - pattern: rest.authorization-server.clients-get
+            any-of: [tenant-admin, platform-admin]
+          - pattern: rest.authorization-server.clients-list
+            any-of: [tenant-admin, platform-admin]
+          - pattern: rest.authorization-server.clients-move
+            any-of: [tenant-admin, platform-admin]
+          - pattern: rest.authorization-server.clients-replace
+            any-of: [tenant-admin, platform-admin]
+          - pattern: rest.authorization-server.clients-update
+            any-of: [tenant-admin, platform-admin]
+          - pattern: rest.authorization-server.decommission
+            any-of: [tenant-admin, platform-admin]
+          - pattern: rest.authorization-server.discovery-refresh
+            any-of: [tenant-admin, platform-admin]
+          - pattern: rest.authorization-server.federation-create
+            any-of: [tenant-admin, platform-admin]
+          - pattern: rest.authorization-server.federation-delete
+            any-of: [tenant-admin, platform-admin]
+          - pattern: rest.authorization-server.federation-disable
+            any-of: [tenant-admin, platform-admin]
+          - pattern: rest.authorization-server.federation-enable
+            any-of: [tenant-admin, platform-admin]
+          - pattern: rest.authorization-server.federation-get
+            any-of: [tenant-admin, platform-admin]
+          - pattern: rest.authorization-server.federation-list
+            any-of: [tenant-admin, platform-admin]
+          - pattern: rest.authorization-server.federation-reorder
+            any-of: [tenant-admin, platform-admin]
+          - pattern: rest.authorization-server.federation-update
+            any-of: [tenant-admin, platform-admin]
+          - pattern: rest.authorization-server.federation-validate
+            any-of: [tenant-admin, platform-admin]
+          - pattern: rest.authorization-server.portal-client-connect
+            any-of: [tenant-admin, platform-admin]
+          - pattern: rest.authorization-server.signing-default-reconcile
+            any-of: [tenant-admin, platform-admin]
+          - pattern: rest.authorization-server.signing-get
+            any-of: [tenant-admin, platform-admin]
+          - pattern: rest.authorization-server.signing-key-add
+            any-of: [tenant-admin, platform-admin]
+          - pattern: rest.authorization-server.signing-key-retire
+            any-of: [tenant-admin, platform-admin]
+          - pattern: rest.authorization-server.signing-keys-list
+            any-of: [tenant-admin, platform-admin]
+          - pattern: rest.authorization-server.signing-replace
+            any-of: [tenant-admin, platform-admin]
+          - pattern: rest.authorization-server.suspend
+            any-of: [tenant-admin, platform-admin]
+          - pattern: rest.authorization-server.validate
+            any-of: [tenant-admin, platform-admin]
+          - pattern: services.rest-deployment.add
+            any-of: [tenant-admin, platform-admin]
+          - pattern: services.rest-deployment.list
+            any-of: [tenant-admin, platform-admin]
+          - pattern: services.rest-deployment.update-status
+            any-of: [tenant-admin, platform-admin]
+          - pattern: services.rest-endpoint.add
+            any-of: [tenant-admin, platform-admin]
+          - pattern: services.rest-endpoint.list
+            any-of: [tenant-admin, platform-admin]
+          - pattern: services.rest-endpoint.remove
+            any-of: [tenant-admin, platform-admin]
+          - pattern: services.rest-instance.delete
+            any-of: [tenant-admin, platform-admin]
+          - pattern: services.rest-instance.get
+            any-of: [tenant-admin, platform-admin]
+          - pattern: services.rest-instance.list
+            any-of: [tenant-admin, platform-admin]
+          - pattern: services.rest-lifecycle.decommission
+            any-of: [tenant-admin, platform-admin]
+          - pattern: services.rest-lifecycle.deploy
+            any-of: [tenant-admin, platform-admin]
+          - pattern: services.rest-lifecycle.discover
+            any-of: [tenant-admin, platform-admin]
+          - pattern: services.rest-lifecycle.resume
+            any-of: [tenant-admin, platform-admin]
+          - pattern: services.rest-lifecycle.suspend
             any-of: [tenant-admin, platform-admin]
 
 # This kit runs the enterprise services only. Each service publishes the OpenAPI operations of the EDK

@@ -761,6 +761,254 @@
       "oidfed.trust-marks.revoke": [
         "tenant-admin",
         "platform-admin"
+      ],
+      "email.rest-account.create": [
+        "tenant-admin",
+        "platform-admin"
+      ],
+      "email.rest-account.delete": [
+        "tenant-admin",
+        "platform-admin"
+      ],
+      "email.rest-account.get": [
+        "tenant-admin",
+        "platform-admin"
+      ],
+      "email.rest-account.list": [
+        "tenant-admin",
+        "platform-admin"
+      ],
+      "email.rest-account.routing-get": [
+        "tenant-admin",
+        "platform-admin"
+      ],
+      "email.rest-account.routing-put": [
+        "tenant-admin",
+        "platform-admin"
+      ],
+      "email.rest-account.test-send": [
+        "tenant-admin",
+        "platform-admin"
+      ],
+      "email.rest-account.update": [
+        "tenant-admin",
+        "platform-admin"
+      ],
+      "oauth2.rest-credential.add": [
+        "tenant-admin",
+        "platform-admin"
+      ],
+      "oauth2.rest-credential.list": [
+        "tenant-admin",
+        "platform-admin"
+      ],
+      "oauth2.rest-credential.remove": [
+        "tenant-admin",
+        "platform-admin"
+      ],
+      "oauth2.rest-server.create": [
+        "tenant-admin",
+        "platform-admin"
+      ],
+      "oauth2.rest-server.delete": [
+        "tenant-admin",
+        "platform-admin"
+      ],
+      "oauth2.rest-server.get": [
+        "tenant-admin",
+        "platform-admin"
+      ],
+      "oauth2.rest-server.move": [
+        "tenant-admin",
+        "platform-admin"
+      ],
+      "oauth2.rest-server.update": [
+        "tenant-admin",
+        "platform-admin"
+      ],
+      "rest.authorization-server-migrations.accept-source-change": [
+        "tenant-admin",
+        "platform-admin"
+      ],
+      "rest.authorization-server-migrations.get": [
+        "tenant-admin",
+        "platform-admin"
+      ],
+      "rest.authorization-server-migrations.list": [
+        "tenant-admin",
+        "platform-admin"
+      ],
+      "rest.authorization-server-migrations.resume": [
+        "tenant-admin",
+        "platform-admin"
+      ],
+      "rest.authorization-server.activate": [
+        "tenant-admin",
+        "platform-admin"
+      ],
+      "rest.authorization-server.clients-create": [
+        "tenant-admin",
+        "platform-admin"
+      ],
+      "rest.authorization-server.clients-delete": [
+        "tenant-admin",
+        "platform-admin"
+      ],
+      "rest.authorization-server.clients-get": [
+        "tenant-admin",
+        "platform-admin"
+      ],
+      "rest.authorization-server.clients-list": [
+        "tenant-admin",
+        "platform-admin"
+      ],
+      "rest.authorization-server.clients-move": [
+        "tenant-admin",
+        "platform-admin"
+      ],
+      "rest.authorization-server.clients-replace": [
+        "tenant-admin",
+        "platform-admin"
+      ],
+      "rest.authorization-server.clients-update": [
+        "tenant-admin",
+        "platform-admin"
+      ],
+      "rest.authorization-server.decommission": [
+        "tenant-admin",
+        "platform-admin"
+      ],
+      "rest.authorization-server.discovery-refresh": [
+        "tenant-admin",
+        "platform-admin"
+      ],
+      "rest.authorization-server.federation-create": [
+        "tenant-admin",
+        "platform-admin"
+      ],
+      "rest.authorization-server.federation-delete": [
+        "tenant-admin",
+        "platform-admin"
+      ],
+      "rest.authorization-server.federation-disable": [
+        "tenant-admin",
+        "platform-admin"
+      ],
+      "rest.authorization-server.federation-enable": [
+        "tenant-admin",
+        "platform-admin"
+      ],
+      "rest.authorization-server.federation-get": [
+        "tenant-admin",
+        "platform-admin"
+      ],
+      "rest.authorization-server.federation-list": [
+        "tenant-admin",
+        "platform-admin"
+      ],
+      "rest.authorization-server.federation-reorder": [
+        "tenant-admin",
+        "platform-admin"
+      ],
+      "rest.authorization-server.federation-update": [
+        "tenant-admin",
+        "platform-admin"
+      ],
+      "rest.authorization-server.federation-validate": [
+        "tenant-admin",
+        "platform-admin"
+      ],
+      "rest.authorization-server.portal-client-connect": [
+        "tenant-admin",
+        "platform-admin"
+      ],
+      "rest.authorization-server.signing-default-reconcile": [
+        "tenant-admin",
+        "platform-admin"
+      ],
+      "rest.authorization-server.signing-get": [
+        "tenant-admin",
+        "platform-admin"
+      ],
+      "rest.authorization-server.signing-key-add": [
+        "tenant-admin",
+        "platform-admin"
+      ],
+      "rest.authorization-server.signing-key-retire": [
+        "tenant-admin",
+        "platform-admin"
+      ],
+      "rest.authorization-server.signing-keys-list": [
+        "tenant-admin",
+        "platform-admin"
+      ],
+      "rest.authorization-server.signing-replace": [
+        "tenant-admin",
+        "platform-admin"
+      ],
+      "rest.authorization-server.suspend": [
+        "tenant-admin",
+        "platform-admin"
+      ],
+      "rest.authorization-server.validate": [
+        "tenant-admin",
+        "platform-admin"
+      ],
+      "services.rest-deployment.add": [
+        "tenant-admin",
+        "platform-admin"
+      ],
+      "services.rest-deployment.list": [
+        "tenant-admin",
+        "platform-admin"
+      ],
+      "services.rest-deployment.update-status": [
+        "tenant-admin",
+        "platform-admin"
+      ],
+      "services.rest-endpoint.add": [
+        "tenant-admin",
+        "platform-admin"
+      ],
+      "services.rest-endpoint.list": [
+        "tenant-admin",
+        "platform-admin"
+      ],
+      "services.rest-endpoint.remove": [
+        "tenant-admin",
+        "platform-admin"
+      ],
+      "services.rest-instance.delete": [
+        "tenant-admin",
+        "platform-admin"
+      ],
+      "services.rest-instance.get": [
+        "tenant-admin",
+        "platform-admin"
+      ],
+      "services.rest-instance.list": [
+        "tenant-admin",
+        "platform-admin"
+      ],
+      "services.rest-lifecycle.decommission": [
+        "tenant-admin",
+        "platform-admin"
+      ],
+      "services.rest-lifecycle.deploy": [
+        "tenant-admin",
+        "platform-admin"
+      ],
+      "services.rest-lifecycle.discover": [
+        "tenant-admin",
+        "platform-admin"
+      ],
+      "services.rest-lifecycle.resume": [
+        "tenant-admin",
+        "platform-admin"
+      ],
+      "services.rest-lifecycle.suspend": [
+        "tenant-admin",
+        "platform-admin"
       ]
     },
     "service_rules": {
